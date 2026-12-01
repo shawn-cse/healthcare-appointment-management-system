@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,10 +38,6 @@ function ensureDirectories() {
   }
 }
 
-function toPrismaSqliteUrl(filePath) {
-  return `file:${path.resolve(filePath).replace(/\\/g, '/')}`;
-}
-
 function ensureEnvFile() {
   const defaultDbLine = 'DATABASE_URL=file:./server/data/green_hospital.db';
   if (!fs.existsSync(ROOT_ENV_FILE)) {
@@ -63,9 +60,6 @@ function ensureEnvFile() {
       template = template.replace(/^JWT_SECRET=.*$/m, `JWT_SECRET=${randomSecret}`);
     } else if (!/^JWT_SECRET=/m.test(template)) {
       template = `JWT_SECRET=${randomSecret}\n${template}`;
-    }
-    if (/^SEED_STARTER_ACCOUNTS=0\s*$/m.test(template)) {
-      template = template.replace(/^SEED_STARTER_ACCOUNTS=0\s*$/m, 'SEED_STARTER_ACCOUNTS=1');
     }
     if (/^SEED_STARTER_PASSWORD=\s*$/m.test(template)) {
       template = template.replace(/^SEED_STARTER_PASSWORD=\s*$/m, 'SEED_STARTER_PASSWORD=abc123');
@@ -99,17 +93,18 @@ function ensureEnvFile() {
   }
 }
 
-function getGeneratedClientTimestamp() {
-  const candidates = [
-    path.join(ROOT_DIR, 'node_modules', '.prisma', 'client', 'index.js'),
-    path.join(SERVER_DIR, 'node_modules', '.prisma', 'client', 'index.js'),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      return fs.statSync(p).mtimeMs;
-    }
+function hasCurrentPrismaClient() {
+  try {
+    const serverRequire = createRequire(path.join(SERVER_DIR, 'package.json'));
+    const prismaPackage = serverRequire.resolve('@prisma/client/package.json');
+    const generatedSchema = serverRequire.resolve('.prisma/client/schema.prisma', {
+      paths: [path.dirname(prismaPackage)],
+    });
+    const contents = (file) => fs.readFileSync(file, 'utf-8').trim().replace(/\r\n/g, '\n');
+    return contents(generatedSchema) === contents(SCHEMA_FILE);
+  } catch {
+    return false;
   }
-  return 0;
 }
 
 function runInServer(command, extraEnv = {}) {
@@ -118,17 +113,9 @@ function runInServer(command, extraEnv = {}) {
     stdio: 'inherit',
     env: {
       ...process.env,
-      DATABASE_URL: toPrismaSqliteUrl(DB_FILE),
       ...extraEnv,
     },
   });
-}
-
-function needsPrismaGenerate() {
-  if (!fs.existsSync(SCHEMA_FILE)) return false;
-  const generatedAt = getGeneratedClientTimestamp();
-  if (!generatedAt) return true;
-  return fs.statSync(SCHEMA_FILE).mtimeMs > generatedAt;
 }
 
 function main() {
@@ -140,7 +127,7 @@ function main() {
     return;
   }
 
-  if (needsPrismaGenerate()) {
+  if (!hasCurrentPrismaClient()) {
     console.log('[setup] Generating Prisma Client for SQLite...');
     runInServer('pnpm exec prisma generate');
   }
@@ -149,15 +136,15 @@ function main() {
     return;
   }
 
-  const dbExisted = fs.existsSync(DB_FILE) && fs.statSync(DB_FILE).size > 0;
-  if (!isQuick || !dbExisted) {
+  const dbExisted = !process.env.DATABASE_URL && fs.existsSync(DB_FILE) && fs.statSync(DB_FILE).size > 0;
+  if (!isQuick || (!dbExisted && !process.env.DATABASE_URL)) {
     if (fs.existsSync(path.join(SERVER_DIR, 'src', 'migrate.ts'))) {
       console.log('[setup] Ensuring SQLite database schema (non-destructive)...');
       runInServer('pnpm exec tsx src/migrate.ts');
     }
     if (!dbExisted && fs.existsSync(path.join(SERVER_DIR, 'src', 'seed', 'seed.ts'))) {
       console.log('[setup] Seeding initial Green Hospital directory & demo accounts...');
-      runInServer('pnpm exec tsx src/seed/seed.ts');
+      runInServer('pnpm exec tsx src/seed/seed.ts --if-enabled');
     }
   }
 }

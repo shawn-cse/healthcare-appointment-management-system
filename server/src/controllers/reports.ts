@@ -424,40 +424,6 @@ export async function exportExcel(req: Request, res: Response): Promise<void> {
     );
   }
 
-  const txSheet = workbook.addWorksheet('Transactions');
-  txSheet.addRow([
-    'Booking reference',
-    'Type',
-    'Method',
-    'Status',
-    'Amount BDT',
-    'Processed',
-    'Bank transaction',
-    'Refund reference',
-  ]);
-  const appIds = data.apps.map((a) => a.id);
-  const txs = appIds.length
-    ? await prisma.paymentTransaction.findMany({
-        where: { appointmentId: { in: appIds } },
-        include: { appointment: { select: { reference: true } } },
-        orderBy: { createdAt: 'desc' },
-      })
-    : [];
-  for (const t of txs) {
-    txSheet.addRow(
-      [
-        t.appointment.reference,
-        t.kind,
-        t.method,
-        t.status,
-        Number(t.amount),
-        t.processedAt ? t.processedAt.toISOString().slice(0, 16).replace('T', ' ') : '',
-        t.bankTransactionId,
-        t.refundReference,
-      ].map(safeExcel)
-    );
-  }
-
   for (const sheet of workbook.worksheets) {
     sheet.views = [{ state: 'frozen', xSplit: 1, ySplit: 1 }];
     if (sheet.name !== 'Summary') {
@@ -581,8 +547,7 @@ function buildAuditFilter(req: Request): Prisma.AuditEventWhereInput {
         { action: { startsWith: 'department' } },
         { action: { startsWith: 'hospital' } },
         { action: { startsWith: 'doctor' } },
-        { action: { startsWith: 'complaint' } },
-      ],
+        ],
     });
   }
 
@@ -595,22 +560,24 @@ function buildAuditFilter(req: Request): Prisma.AuditEventWhereInput {
 
   const dateFilter = String(req.query.date || 'all').trim().toLowerCase();
   const today = localTodayDate();
+  const midnight = parseTimeStr('00:00')!;
+  const dayStart = (date: Date) => localStartUtc(date, midnight);
   if (dateFilter === 'today') {
-    filters.push({ createdAt: { gte: today } });
+    filters.push({ createdAt: { gte: dayStart(today) } });
   } else if (dateFilter === '2d') {
-    filters.push({ createdAt: { gte: addDaysDate(today, -1) } });
+    filters.push({ createdAt: { gte: dayStart(addDaysDate(today, -1)) } });
   } else if (dateFilter === '7d') {
-    filters.push({ createdAt: { gte: addDaysDate(today, -7) } });
+    filters.push({ createdAt: { gte: dayStart(addDaysDate(today, -6)) } });
   } else if (dateFilter === '30d') {
-    filters.push({ createdAt: { gte: addDaysDate(today, -30) } });
+    filters.push({ createdAt: { gte: dayStart(addDaysDate(today, -29)) } });
   } else if (dateFilter === 'custom') {
     const fromParsed = parseIsoDate(String(req.query.from || ''));
     const toParsed = parseIsoDate(String(req.query.to || ''));
     if (fromParsed) {
-      filters.push({ createdAt: { gte: fromParsed } });
+      filters.push({ createdAt: { gte: dayStart(fromParsed) } });
     }
     if (toParsed) {
-      filters.push({ createdAt: { lt: addDaysDate(toParsed, 1) } });
+      filters.push({ createdAt: { lt: dayStart(addDaysDate(toParsed, 1)) } });
     }
   }
 
@@ -621,7 +588,7 @@ export async function auditLog(req: Request, res: Response): Promise<void> {
   const where = buildAuditFilter(req);
   const rawLimit = String(req.query.limit || 'all').trim().toLowerCase();
   const showAll = rawLimit === 'all' || rawLimit === '';
-  const page = showAll ? 1 : Math.max(1, Number(req.query.page || 1) || 1);
+  const requestedPage = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
   const limit = showAll ? undefined : Math.min(100, Math.max(1, Math.trunc(Number(rawLimit) || 30)));
   const [field, rawDirection] = String(req.query.sort || 'date.desc').split('.');
   const direction = rawDirection === 'asc' ? 'asc' as const : 'desc' as const;
@@ -629,10 +596,12 @@ export async function auditLog(req: Request, res: Response): Promise<void> {
     date: { createdAt: direction }, actor: { actor: { firstName: direction } },
     action: { action: direction }, target: { target: direction }, detail: { detail: direction },
   };
-  const today = localTodayDate();
+  const dayStart = localStartUtc(localTodayDate(), parseTimeStr('00:00')!);
+  const totalFiltered = await prisma.auditEvent.count({ where });
+  const totalPages = limit ? Math.max(1, Math.ceil(totalFiltered / limit)) : 1;
+  const page = Math.min(requestedPage, totalPages);
 
-  const [totalFiltered, items, totalAll, bookingCount, financeCount, todayCount] = await Promise.all([
-    prisma.auditEvent.count({ where }),
+  const [items, totalAll, bookingCount, financeCount, todayCount] = await Promise.all([
     prisma.auditEvent.findMany({
       where,
       include: { actor: true },
@@ -649,14 +618,14 @@ export async function auditLog(req: Request, res: Response): Promise<void> {
         ],
       },
     }),
-    prisma.auditEvent.count({ where: { createdAt: { gte: today } } }),
+    prisma.auditEvent.count({ where: { createdAt: { gte: dayStart } } }),
   ]);
 
   res.json({
     events: items.map(serializeAuditEvent),
     total: totalFiltered,
     page,
-    total_pages: limit ? Math.max(1, Math.ceil(totalFiltered / limit)) : 1,
+    total_pages: totalPages,
     stats: {
       total: totalAll,
       today: todayCount,
@@ -667,7 +636,7 @@ export async function auditLog(req: Request, res: Response): Promise<void> {
 }
 
 function csvCell(val: string): string {
-  const escaped = val.replace(/"/g, '""');
+  const escaped = String(safeExcel(val)).replace(/"/g, '""');
   return `"${escaped}"`;
 }
 
@@ -676,7 +645,7 @@ export async function exportAuditCsv(req: Request, res: Response): Promise<void>
   const items = await prisma.auditEvent.findMany({
     where,
     include: { actor: true },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1000,
   });
 
@@ -688,7 +657,7 @@ export async function exportAuditCsv(req: Request, res: Response): Promise<void>
     const actorName = e.actor ? userDisplayName(e.actor) : 'System Automation';
     const actorRole = e.actor ? e.actor.role : 'system';
     rows.push([
-      e.createdAt.toISOString().slice(0, 19).replace('T', ' '),
+      e.createdAt.toISOString(),
       actorName,
       actorRole,
       e.action,

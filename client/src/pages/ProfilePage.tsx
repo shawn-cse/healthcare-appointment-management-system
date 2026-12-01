@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { User } from '../types/index.ts';
@@ -143,7 +142,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
           <p className="eyebrow">ACCOUNT SETTINGS</p>
@@ -375,6 +374,6 @@ export default function ProfilePage() {
           </div>
         </form>
       </div>
-    </AppLayout>
+    </>
   );
 }

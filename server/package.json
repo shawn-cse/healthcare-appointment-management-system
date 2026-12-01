@@ -5,14 +5,14 @@
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
-    "build": "prisma generate && tsc",
+    "build": "node ../scripts/setup.mjs --quick && tsc",
     "start": "node dist/server.js",
     "migrate": "tsx src/migrate.ts",
     "worker": "tsx src/worker.ts",
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/seed/seed.ts",
     "db:generate": "prisma generate",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "node ../scripts/setup.mjs --quick && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

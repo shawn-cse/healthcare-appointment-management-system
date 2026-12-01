@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, StatusPill, formatLongDate, formatDateTime } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -112,20 +111,20 @@ export default function DashboardPage() {
       .catch(() => setError(true));
   }, []);
 
-  if (error) return <AppLayout><p role="alert">The dashboard could not load. Refresh the page to try again.</p></AppLayout>;
+  if (error) return <><p role="alert">The dashboard could not load. Refresh the page to try again.</p></>;
 
   if (!user || !data) {
     return (
-      <AppLayout>
+      <>
         <LoadingScreen />
-      </AppLayout>
+      </>
     );
   }
 
   if (user.role === 'patient') {
     const upcoming = (data.upcoming || []).slice(0, 4);
     return (
-      <AppLayout>
+      <>
         <div className="dashboard-page patient-dashboard">
           <div className="page-heading">
             <div>
@@ -273,14 +272,14 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-      </AppLayout>
+      </>
     );
   }
 
   const todayAppointments = data.today_appointments || [];
   if (user.role === 'admin') {
     const money = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT', currencyDisplay: 'code' });
-    return <AppLayout>
+    return <>
       <div className="page-heading"><h1>Dashboard</h1>
         <Link to="/reception/book" className="button button-primary"><Icon id="ic-plus" /> New Appointment</Link>
       </div>
@@ -295,11 +294,11 @@ export default function DashboardPage() {
         )}
       </div>
       <TodayQueue date={data.today} todayAppointments={todayAppointments} />
-    </AppLayout>;
+    </>;
   }
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
           <p className="eyebrow">
@@ -448,6 +447,6 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
-    </AppLayout>
+    </>
   );
 }

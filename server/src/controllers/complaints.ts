@@ -35,6 +35,7 @@ const complaintInclude = {
   },
 };
 
+const FINANCIAL_CATEGORIES = ['refund_request', 'payment_issue', 'billing', 'adjust_visit'];
 const FORMAL_COMPLAINT_CATEGORIES = ['formal_complaint', 'doctor', 'hospital', 'staff', 'billing', 'other'];
 
 async function buildQueueScope(user: NonNullable<Request['user']>, userType: string) {
@@ -67,6 +68,22 @@ async function buildQueueScope(user: NonNullable<Request['user']>, userType: str
 
 export async function listRecipients(req: Request, res: Response) {
   const user = req.user!;
+  const ticket = String(req.query.ticket || '');
+  if (ticket) {
+    if (user.role !== 'admin' || !/^\d+$/.test(ticket)) throw new HttpError(404, 'Request not found.');
+    const complaint = await prisma.complaint.findUnique({
+      where: { id: BigInt(ticket) }, include: { appointment: { select: { slot: { select: { doctorId: true } } } } },
+    });
+    if (!complaint) throw new HttpError(404, 'Request not found.');
+    const doctorId = complaint.appointment?.slot.doctorId;
+    const clinical: Prisma.UserWhereInput[] = doctorId && !FINANCIAL_CATEGORIES.includes(complaint.category) && !FORMAL_COMPLAINT_CATEGORIES.includes(complaint.category)
+      ? [{ doctorProfile: { id: doctorId } }, { assignedDoctors: { some: { doctorProfileId: doctorId } } }] : [];
+    const rows = await prisma.user.findMany({
+      where: { isActive: true, OR: [{ role: 'admin' }, ...clinical] }, orderBy: { firstName: 'asc' },
+    });
+    res.json({ recipients: rows.map((row) => ({ id: Number(row.id), name: userDisplayName(row), role: row.role })) });
+    return;
+  }
   const assigned = user.role === 'receptionist' ? await managedDoctorIds(user) : null;
   const rows = await prisma.user.findMany({ where: { id: { not: user.id }, isActive: true, OR: [
     { role: 'admin' },
@@ -391,7 +408,7 @@ export async function updateComplaint(req: Request, res: Response): Promise<void
   const data: Prisma.ComplaintUpdateInput = {
     updatedBy: { connect: { id: user.id } },
   };
-  const financial = ['refund_request', 'payment_issue', 'billing', 'adjust_visit'].includes(existing.category);
+  const financial = FINANCIAL_CATEGORIES.includes(existing.category);
   if (user.role !== 'admin' && financial && newStatus === 'resolved') throw new HttpError(403, 'Financial requests require administrative review.');
   if (['approved', 'rejected'].includes(newStatus) && user.role !== 'admin') throw new HttpError(403, 'An administrator must review this request.');
   if (req.body?.recipient_id !== undefined) {
@@ -399,7 +416,7 @@ export async function updateComplaint(req: Request, res: Response): Promise<void
     if (raw && !/^\d+$/.test(raw)) throw new HttpError(400, 'Select an eligible recipient.');
     if (raw) {
       const recipient = await prisma.user.findFirst({ where: { id: BigInt(raw), isActive: true, role: { in: ['doctor', 'receptionist', 'admin'] } } });
-      if (!recipient || (financial && recipient.role !== 'admin')) throw new HttpError(400, 'Select an eligible recipient.');
+      if (!recipient || ((financial || FORMAL_COMPLAINT_CATEGORIES.includes(existing.category)) && recipient.role !== 'admin')) throw new HttpError(400, 'Select an eligible recipient.');
       if (user.role !== 'admin' && (user.role !== 'doctor' || recipient.role !== 'admin')) throw new HttpError(403, 'Only administrators may assign a request to clinical staff.');
       if (existing.appointmentId && recipient.role !== 'admin') {
         const appointment = await prisma.appointment.findUniqueOrThrow({ where: { id: existing.appointmentId }, include: { slot: true } });

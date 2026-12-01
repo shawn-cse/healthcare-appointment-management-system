@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { AppLayout, PublicLayout } from '../components/Layout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 
 interface HomeCatalogResponse {
@@ -69,10 +68,8 @@ export default function HospitalInfoPage() {
       .catch(() => {});
   }, []);
 
-  const Wrapper = user ? AppLayout : PublicLayout;
-
   return (
-    <Wrapper>
+    <>
       <div className="container hospital-info-page">
         <header className="panel hospital-info-header">
           <div>
@@ -177,6 +174,6 @@ export default function HospitalInfoPage() {
           </div>
         </section>
       </div>
-    </Wrapper>
+    </>
   );
 }

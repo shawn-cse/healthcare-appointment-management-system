@@ -11,7 +11,7 @@ import {
   findDoctorUserIdsByUsernameVariantsCI,
 } from '../utils/sqlite.js';
 import { doctorAllowed, managedDoctorIds } from '../services/access.js';
-import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, materializeWeekly, validateSlotForBooking } from '../services/appointments.js';
+import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, followupEligible, materializeWeekly, validateSlotForBooking } from '../services/appointments.js';
 import { logAudit } from '../services/audit.js';
 import { gatewayHttpsReady } from '../services/gateway.js';
 import {
@@ -350,10 +350,22 @@ export async function getSlotDetail(req: Request, res: Response): Promise<void> 
     where: { slotId: slot.id, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
   });
 
+  if (reserved >= slot.capacity) throw new HttpError(409, 'This consultation is fully booked.');
+  const eligible: string[] = ['first'];
+  if (req.user!.role === 'patient') {
+    const options = { patient: req.user!, appointmentDate: slot.date };
+    const [followup, report] = await Promise.all([
+      followupEligible({ id: slot.doctorId, followupWithinDays: slot.doctor.followupWithinDays }, options),
+      followupEligible({ id: slot.doctorId, followupWithinDays: slot.doctor.reportWithinDays }, options),
+    ]);
+    if (followup) eligible.push('followup');
+    if (report) eligible.push('report');
+  }
   res.json({
     slot: serializeSlot(slot, reserved),
     doctor: serializePublicDoctor(slot.doctor),
     gateway_enabled: gatewayHttpsReady(),
+    eligible_visit_types: eligible,
   });
 }
 
@@ -712,6 +724,7 @@ export async function getSchedule(req: Request, res: Response): Promise<void> {
     slots: slots.map((s) => serializeSlot(s, countMap.get(s.id) || 0)),
     date_value: dateToIso(dateObj),
     can_edit: ['doctor', 'admin'].includes(req.user!.role),
+    gateway_enabled: gatewayHttpsReady(),
   });
 }
 

@@ -1,68 +1,57 @@
-# Green Hospital — Clinical Appointment & Management System
+# Green Hospital
 
-Green Hospital is a self-hosted, web-based hospital appointment and management platform for specialist consultations, chamber and room scheduling, front desk booking, payments and refunds, complaints and support, and patient portal services.
+Green Hospital is a hospital appointment and management system. Patients book consultations, doctors manage schedules and visit outcomes, receptionists book and collect payments, and administrators manage the hospital and review reports.
 
-## Demo Login
+**Stack** ? React, TypeScript, Vite, Express, Prisma, SQLite, and pnpm.
 
-| Role | Username | Email | Password | Access |
-| :--- | :--- | :--- | :--- | :--- |
-| Admin | `admin` | `admin@greenhospital.local` | `abc123` | Full dashboard access |
-| Doctor | `karim` | `karim@gmail.com` | `abc123` | Schedule & consultation workspace |
-| Receptionist | `shirin` | `shirin.reception@gmail.com` | `abc123` | Front desk booking & check-in |
-| Patient | `patient1` | `patient.amin1@gmail.com` | `abc123` | Patient portal & booking |
+## Prerequisites
 
-## 1. Prerequisite Setup
+- Node.js 22 LTS or newer and pnpm 9 or newer.
+- A terminal and a browser. SQLite runs locally with the application.
 
-Install **VS Code**, **Node.js 22 LTS**, and **pnpm** (no administrator privileges, Docker, or PostgreSQL needed):
+On Windows, install Node.js in PowerShell, then reopen the terminal before installing pnpm.
 
 ```powershell
 winget install -e --id OpenJS.NodeJS.LTS
+```
+
+```bash
 npm install -g pnpm
+node --version
+pnpm --version
 ```
 
-Verify installation:
+## First run
 
-```powershell
-node -v
-pnpm -v
-```
-
-## 2. First Time Project Open
-
-Open the project folder in VS Code and run:
+Clone the repository or extract the ZIP. From the project folder, run:
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-*(Automatically sets up `.env`, generates Prisma Client, creates the persistent SQLite database at `server/data/green_hospital.db`, seeds starter accounts, and starts the app.)*
+Open [http://localhost:8000](http://localhost:8000). Setup creates the environment file and initializes SQLite with demo accounts, doctors, rooms, schedules, and sample activity. Each fresh checkout creates its own copy. Local changes persist in `server/data/green_hospital.db`.
 
-Open `http://localhost:8000`.
+## Demo sign-in
 
-## 3. Reopen Project
+| Role | Sign-in portal | Username or ID | Email | Password |
+| --- | --- | --- | --- | --- |
+| Administrator | Doctor & Staff | `admin` | `admin@greenhospital.local` | `abc123` |
+| Doctor | Doctor & Staff | `karim` | `karim@gmail.com` | `abc123` |
+| Receptionist / staff | Doctor & Staff | `shirin` | `shirin.reception@gmail.com` | `abc123` |
+| Patient | Patient | `patient1` | `patient.amin1@gmail.com` | `abc123` |
 
-To start the project again later (all saved data is preserved):
+Use the local demo to try reception-counter payments. Online checkout requires SSLCOMMERZ credentials and a reachable callback URL.
+
+## Reopen or rebuild
+
+Run `pnpm dev` to reopen the project. Source edits reload during development. Press **Ctrl+C** to stop the servers. Run `pnpm install` again after dependency changes.
+
+To check and run a fresh build, stop the development servers first:
 
 ```bash
-pnpm dev
-```
-
-To stop the servers, press `Ctrl + C` in the terminal.
-
-## 4. Rebuild After Code Change
-
-After updating source code or dependencies, typecheck, test, rebuild, and restart:
-
-```bash
-pnpm install
 pnpm typecheck
 pnpm test
 pnpm build
-pnpm dev
+pnpm start
 ```
-
-## Essential Links
-
-- **Web UI:** `http://localhost:8000`
-- **API Health:** `http://localhost:8000/health` (or `http://localhost:5000/health`)

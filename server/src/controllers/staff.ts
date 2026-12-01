@@ -4,6 +4,7 @@ import { prisma, runWriteTx } from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
 import { doctorAllowed } from '../services/access.js';
 import { materializeWeekly } from '../services/appointments.js';
+import { gatewayHttpsReady } from '../services/gateway.js';
 import { logAudit } from '../services/audit.js';
 import { assertNoRoomWeeklyConflict, type WeeklyWindow } from '../services/roomConflict.js';
 import {
@@ -803,6 +804,7 @@ export async function getDoctorRules(req: Request, res: Response): Promise<void>
   res.json({
     doctor: serializeDoctor(doctor),
     is_admin: isAdmin,
+    gateway_enabled: gatewayHttpsReady(),
     departments: departments.map(serializeDepartment),
     chambers: chambers.map(serializeChamber),
     receptionists: receptionists.map(serializeUser),
@@ -841,7 +843,8 @@ export async function updateDoctorRules(req: Request, res: Response): Promise<vo
   if (fees.some((value) => !Number.isFinite(value) || value < 0 || value > 9_999_999.99)) throw new HttpError(400, 'Enter valid consultation fees.');
   if (!['percent', 'fixed', 'monthly'].includes(hospMode) || !Number.isFinite(hospVal) || hospVal < 0 || hospVal > 9_999_999.99 || (hospMode === 'fixed' && hospVal > Math.min(...fees))) throw new HttpError(400, 'Enter a valid hospital commission.');
   if (!['percent', 'fixed'].includes(cancelMode) || !Number.isFinite(cancelVal) || cancelVal < 0 || cancelVal > 9_999_999.99) throw new HttpError(400, 'Enter a valid cancellation policy.');
-  const window = body.booking_window_hours === undefined ? doctor.bookingWindowHours : Number(body.booking_window_hours);
+  const window = body.booking_window_hours === undefined ? doctor.bookingWindowHours
+    : body.booking_window_hours === null ? null : Number(body.booking_window_hours);
   const deadline = Number(body.payment_deadline_hours ?? doctor.paymentDeadlineHours);
   const reportDays = Number(body.report_within_days ?? doctor.reportWithinDays);
   const followupDays = Number(body.followup_within_days ?? doctor.followupWithinDays);
@@ -850,6 +853,10 @@ export async function updateDoctorRules(req: Request, res: Response): Promise<vo
   if (window !== null && (!Number.isInteger(window) || window < 1 || window > 4320 || (paymentPolicy === 'within' && deadline >= window))) throw new HttpError(400, 'The booking window must be longer than the advance payment deadline.');
   const methods = body.accepted_payment_methods === undefined ? doctor.acceptedPaymentMethods.split(',') : body.accepted_payment_methods;
   if (!Array.isArray(methods) || !methods.length || methods.some((method) => method !== 'cash' && method !== 'online')) throw new HttpError(400, 'Select at least one accepted payment method.');
+
+  if (body.is_available !== undefined && typeof body.is_available !== 'boolean') {
+    throw new HttpError(400, 'Select a valid booking availability.');
+  }
 
   const data: Prisma.DoctorProfileUpdateInput = {
     designation: body.designation !== undefined ? String(body.designation) : doctor.designation,
@@ -884,7 +891,7 @@ export async function updateDoctorRules(req: Request, res: Response): Promise<vo
         : doctor.paymentDeadlineHours,
     cancelFeeMode: cancelMode,
     cancelFeeValue: cancelVal,
-    ...(isAdmin && body.is_available !== undefined ? { isAvailable: body.is_available === true } : {}),
+    ...(typeof body.is_available === 'boolean' ? { isAvailable: body.is_available } : {}),
   };
 
   let syncUserChamberId: bigint | null | undefined = undefined;
@@ -957,9 +964,18 @@ export async function updateDoctorRules(req: Request, res: Response): Promise<vo
       }
     }
 
-    const before = { fees: [doctor.initialFee, doctor.followupFee, doctor.reportFee], commission: [doctor.hospitalShareMode, doctor.hospitalShareValue], booking: [doctor.bookingWindowHours, doctor.paymentDeadlineHours], methods: doctor.acceptedPaymentMethods };
-    const after = { fees: [doc.initialFee, doc.followupFee, doc.reportFee], commission: [doc.hospitalShareMode, doc.hospitalShareValue], booking: [doc.bookingWindowHours, doc.paymentDeadlineHours], methods: doc.acceptedPaymentMethods };
-    await logAudit(req.user, 'doctor.rules_updated', Number(id), JSON.stringify({ before, after }), tx);
+    const changes = [
+      ['Consultation fees', [doctor.initialFee, doctor.followupFee, doctor.reportFee], [doc.initialFee, doc.followupFee, doc.reportFee]],
+      ['Visit eligibility', [doctor.followupWithinDays, doctor.reportWithinDays], [doc.followupWithinDays, doc.reportWithinDays]],
+      ['Booking availability', doctor.isAvailable, doc.isAvailable],
+      ['Booking window', doctor.bookingWindowHours, doc.bookingWindowHours],
+      ['Payment requirement', [doctor.paymentPolicy, doctor.paymentDeadlineHours], [doc.paymentPolicy, doc.paymentDeadlineHours]],
+      ['Payment methods', doctor.acceptedPaymentMethods, doc.acceptedPaymentMethods],
+      ['Cancellation fee', [doctor.cancelFeeMode, doctor.cancelFeeValue], [doc.cancelFeeMode, doc.cancelFeeValue]],
+      ['Commission', [doctor.hospitalShareMode, doctor.hospitalShareValue], [doc.hospitalShareMode, doc.hospitalShareValue]],
+      ['Profile', [doctor.designation, doctor.qualifications], [doc.designation, doc.qualifications]],
+    ].filter(([, before, after]) => JSON.stringify(before) !== JSON.stringify(after)).map(([label]) => label);
+    await logAudit(req.user, 'doctor.rules_updated', Number(id), changes.length ? changes.join(', ') : 'Doctor settings saved', tx);
     return tx.doctorProfile.findUniqueOrThrow({
       where: { id },
       include: { user: true, ...staffDoctorInclude },

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
-import { AppLayout } from '../components/Layout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Appointment } from '../types/index.ts';
@@ -63,7 +62,7 @@ export default function ComplaintNewPage() {
   };
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
           <p className="eyebrow">HOSPITAL SUPPORT &amp; ESCALATIONS</p>
@@ -196,6 +195,6 @@ export default function ComplaintNewPage() {
           </div>
         </form>
       </div>
-    </AppLayout>
+    </>
   );
 }

@@ -20,7 +20,7 @@ import {
   validateSlotForBooking,
 } from '../services/appointments.js';
 import { logAudit } from '../services/audit.js';
-import { initializeGatewayPayment, reconcileGatewayCheckout, verifyGatewayCallback } from '../services/gateway.js';
+import { gatewayHttpsReady, initializeGatewayPayment, reconcileGatewayCheckout, verifyGatewayCallback } from '../services/gateway.js';
 import { serializeAppointment, serializeDoctor, userDisplayName } from '../services/serialize.js';
 import { addDaysDate, localStartUtc, localTodayDate, parseIsoDate } from '../utils/dateTime.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
@@ -229,10 +229,13 @@ export async function getAppointment(req: Request, res: Response): Promise<void>
 
   res.json({
     appointment: serializeAppointment(appt),
+    gateway_enabled: gatewayHttpsReady(),
+    consultation_started: localStartUtc(appt.slot.date, appt.slot.startTime) <= new Date(),
     linked_candidate: linkedCandidate,
     patient_access: req.user!.role === 'admin' && appt.patient ? { is_active: appt.patient.isActive, login_allowed: appt.patient.loginAllowed } : null,
     operational_requests: ['admin', 'receptionist', 'doctor'].includes(req.user!.role) ? (await prisma.complaint.findMany({ where: {
       appointmentId: id,
+      category: { in: ['reschedule', 'adjust_visit', 'cancel_appointment', 'refund_request', 'payment_issue'] },
       ...(req.user!.role === 'receptionist' ? { recipientId: req.user!.id } : {}),
     }, select: { id: true, subject: true, category: true, status: true } })).map((item) => ({ ...item, id: Number(item.id) })) : [],
     patient_history: ['admin', 'doctor'].includes(req.user!.role) && appt.patientId ? (await prisma.appointment.findMany({ where: { patientId: appt.patientId, id: { not: id }, ...(req.user!.role === 'doctor' ? { slot: { doctorId: appt.slot.doctorId } } : {}) }, select: { id: true, reference: true, status: true, slot: { select: { date: true } } }, take: 20, orderBy: { createdAt: 'desc' } })).map((item) => ({ id: Number(item.id), reference: item.reference, date: item.slot.date.toISOString().slice(0, 10), status: item.status })) : [],
@@ -509,6 +512,11 @@ export async function bulkAppointments(req: Request, res: Response): Promise<voi
     .slice(0, 200)
     .map((x: unknown) => BigInt(String(x)));
   const action = String(req.body?.action || '');
+  if (!['cash', 'completed', 'no_show', 'doctor_cancel'].includes(action)) throw new HttpError(400, 'Select a bulk action.');
+  if ((action === 'cash' && req.user!.role === 'doctor') ||
+      (action === 'doctor_cancel' && req.user!.role === 'receptionist')) {
+    throw new HttpError(403, 'This role cannot perform that bulk action.');
+  }
 
   const docIds = await managedDoctorIds(req.user!);
   const scope = appointmentScopeWhere(req.user!, docIds);
@@ -525,13 +533,11 @@ export async function bulkAppointments(req: Request, res: Response): Promise<voi
         await recordCashPayment(a.id, req.user!);
       } else if (action === 'completed' || action === 'no_show') {
         await changeVisitStatus(a.id, req.user!, action);
-      } else if (action === 'doctor_cancel') {
+      } else {
         await cancelAppointment(a.id, req.user!, {
           byDoctor: true,
           reason: 'Doctor cancelled clinic',
         });
-      } else {
-        throw new HttpError(400, 'Unsupported bulk action.');
       }
       count++;
     } catch {

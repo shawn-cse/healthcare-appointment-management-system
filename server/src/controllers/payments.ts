@@ -14,11 +14,12 @@ export async function listPayments(req: Request, res: Response) {
   function booking(row: typeof unpaid[number]) {
     return { appointment_id: Number(row.id), reference: row.reference, patient: row.guestName, doctor: userDisplayName(row.slot.doctor.user), department: row.slot.doctor.department?.name || '' };
   }
+  const inCheckout = new Set(transactions.filter((row) => row.status === 'initiated').map((row) => row.appointmentId));
   res.json({ rows: [
     ...transactions.map((row) => {
       const payment = serializePaymentTransaction(row);
       return { ...booking(row.appointment), id: payment.id, amount: payment.amount, method: payment.method_display, date: payment.processed_at || payment.created_at, status: payment.status, status_label: payment.status_display };
     }),
-    ...unpaid.map((row) => ({ ...booking(row), id: null, amount: Number(row.fee), method: row.paymentMethod === 'cash' ? 'Cash' : 'Online', date: row.createdAt, status: 'unpaid', status_label: 'Unpaid' })),
+    ...unpaid.filter((row) => !inCheckout.has(row.id)).map((row) => ({ ...booking(row), id: null, amount: Number(row.fee), method: row.paymentMethod === 'cash' ? 'Cash' : 'Online', date: row.createdAt, due_at: row.paymentDueAt, status: 'unpaid', status_label: 'Unpaid' })),
   ] });
 }

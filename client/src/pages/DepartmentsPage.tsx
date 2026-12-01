@@ -3,13 +3,15 @@ import { createPortal } from 'react-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { ManagementTable } from '../components/ManagementTable.tsx';
-import { AppLayout } from '../components/Layout.tsx';
-import { LoadingScreen } from '../components/UI.tsx';
+import { LoadingScreen, StatusPill } from '../components/UI.tsx';
+import { useConfirm } from '../context/ConfirmContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Department } from '../types/index.ts';
 
 export default function DepartmentsPage() {
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
+  const [changingId, setChangingId] = useState<number>();
 
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,16 +70,29 @@ export default function DepartmentsPage() {
     }
   };
 
+  async function toggleDepartment(department: Department) {
+    if (department.is_active && !await confirm({
+      title: 'Deactivate department',
+      message: `${department.name} will stop accepting new bookings. Departments with open appointments must remain active.`,
+      confirmText: 'Deactivate', type: 'warning',
+    })) return;
+    setChangingId(department.id);
+    try {
+      const { data } = await api.post<{ department: Department; message: string }>(`/catalog/departments/${department.id}/toggle`);
+      setDepartments((current) => current.map((item) => item.id === department.id ? { ...item, ...data.department, doctor_count: item.doctor_count } : item));
+      showToast(data.message, 'success');
+    } catch (err) { showToast(getApiErrorMessage(err, 'Could not change department status.'), 'error'); }
+    finally { setChangingId(undefined); }
+  }
+
   return (
-    <AppLayout>
+    <>
       <div className="staff-directory-page">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">CLINICAL SPECIALTIES</p>
-            <h1>Manage Departments</h1>
+            <h1>Departments</h1>
             <p>
-              Organize clinical specialties, descriptions, assigned specialist counts, and booking
-              visibility.
+              Manage clinical specialties and their booking availability.
             </p>
           </div>
           <div className="heading-actions">
@@ -87,11 +102,15 @@ export default function DepartmentsPage() {
           </div>
         </div>
 
-        {loading ? <LoadingScreen /> : <ManagementTable rows={departments} rowKey={(d) => d.id} showSortSelect={false} paginate={false} columns={[
+        {loading && !departments.length ? <LoadingScreen /> : <ManagementTable rows={departments} rowKey={(d) => d.id} showSortSelect={false} paginate={false} columns={[
             { heading: 'Department name', value: (d) => `${d.name} ${d.description}`, cell: (d) => d.name },
-            { heading: 'Total doctors', value: (d) => d.doctor_count || 0 },
+            { heading: 'Doctors', value: (d) => d.doctor_count || 0 },
+            { heading: 'Status', value: (d) => d.is_active ? 'Active' : 'Inactive',
+              cell: (d) => <StatusPill status={d.is_active ? 'confirmed' : 'cancelled'} label={d.is_active ? 'Active' : 'Inactive'} /> },
             { heading: 'Actions', value: () => '', cell: (d) => <div className="consultation-times">
               <button className="button button-small button-outline" type="button" onClick={() => openEdit(d)}>Edit</button>
+              <button className="button button-small button-outline" type="button" disabled={changingId !== undefined}
+                onClick={() => void toggleDepartment(d)}>{changingId === d.id ? 'Updating?' : d.is_active ? 'Deactivate' : 'Activate'}</button>
             </div> },
           ]} />}
       </div>
@@ -164,6 +183,6 @@ export default function DepartmentsPage() {
         </div>,
         document.body
       )}
-    </AppLayout>
+    </>
   );
 }

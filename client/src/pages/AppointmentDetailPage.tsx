@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatLongDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -11,6 +10,8 @@ import type { Appointment } from '../types/index.ts';
 
 interface DetailResponse {
   appointment: Appointment;
+  gateway_enabled: boolean;
+  consultation_started: boolean;
   patient_access?: { is_active: boolean; login_allowed: boolean } | null;
   operational_requests?: Array<{ id: number; subject: string; category: string; status: string }>;
   patient_history?: Array<{ id: number; reference: string; date: string; status: string }>;
@@ -19,6 +20,7 @@ interface DetailResponse {
 
 export default function AppointmentDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { hash } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -35,6 +37,7 @@ export default function AppointmentDetailPage() {
 
   const [data, setData] = useState<DetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const request = useRef<AbortController>(null);
   const [busy, setBusy] = useState(false);
   const [newDate, setNewDate] = useState('');
   const [newSlot, setNewSlot] = useState('');
@@ -49,17 +52,28 @@ export default function AppointmentDetailPage() {
   const [linkVerified, setLinkVerified] = useState(false);
 
   const loadDetail = useCallback(() => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     api
-      .get<DetailResponse>(`/appointments/${id}`)
+      .get<DetailResponse>(`/appointments/${id}`, { signal: controller.signal })
       .then((res) => setData(res.data))
-      .catch((err) => showToast(getApiErrorMessage(err, 'Appointment not found.'), 'error'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!controller.signal.aborted) showToast(getApiErrorMessage(err, 'Appointment not found.'), 'error');
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   }, [id, showToast]);
 
   useEffect(() => {
     loadDetail();
+    return () => request.current?.abort();
   }, [loadDetail]);
+
+  useEffect(() => {
+    if (!data || !/^#payment-\d+$/.test(hash)) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [data, hash]);
 
   useEffect(() => {
     setNewSlot('');
@@ -70,12 +84,12 @@ export default function AppointmentDetailPage() {
       .catch((err) => showToast(getApiErrorMessage(err, 'Could not load available times.'), 'error'));
   }, [newDate, data?.appointment.doctor.id, showToast]);
 
-  if (!loading && !data) return <AppLayout><p role="alert">Appointment not found.</p></AppLayout>;
-  if (loading || !data) {
+  if (!loading && (!data || data.appointment.id !== Number(id))) return <><p role="alert">Appointment not found.</p></>;
+  if (!data || data.appointment.id !== Number(id)) {
     return (
-      <AppLayout>
+      <>
         <LoadingScreen />
-      </AppLayout>
+      </>
     );
   }
 
@@ -83,7 +97,8 @@ export default function AppointmentDetailPage() {
   const isStaff = user && ['admin', 'receptionist', 'doctor'].includes(user.role);
   const canDoctorCancel = user && ['admin', 'doctor'].includes(user.role);
   const isCancellable = ['pending', 'confirmed'].includes(ap.status);
-  const canCollectCash = (user?.role === 'admin' || user?.role === 'receptionist') && ap.accepted_payment_methods.includes('cash') && ap.payment_status === 'unpaid' && !['cancelled', 'expired'].includes(ap.status);
+  const paymentOpen = ap.payment_status === 'unpaid' && (!ap.payment_due_at || Date.parse(ap.payment_due_at) > Date.now());
+  const canCollectCash = (user?.role === 'admin' || user?.role === 'receptionist') && ap.accepted_payment_methods.includes('cash') && paymentOpen && !['cancelled', 'expired'].includes(ap.status);
 
   const approval = (category: string) => data.operational_requests?.some((item) => item.category === category && item.status === 'approved');
   const canReschedule = isCancellable && (canDoctorCancel || (user?.role === 'receptionist' && approval('reschedule')));
@@ -169,7 +184,7 @@ export default function AppointmentDetailPage() {
         `/appointments/${ap.id}/link`,
         { patient_id: linked_candidate.id, verified: 'yes' }
       );
-      setData({ appointment: res.data.appointment, linked_candidate: null });
+      setData((previous) => previous && { ...previous, appointment: res.data.appointment, linked_candidate: null });
       showToast(res.data.message, 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Linking failed.'), 'error');
@@ -179,7 +194,7 @@ export default function AppointmentDetailPage() {
   };
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
           <p className="eyebrow">APPOINTMENT SLIP · SERIAL #{ap.serial_number}</p>
@@ -370,10 +385,10 @@ export default function AppointmentDetailPage() {
 
         {/* Right column: Actions */}
         <div className="panel no-print" style={{ padding: 24, alignSelf: 'start' }}>
-          <h2 style={{ marginTop: 0 }}>Desk &amp; Patient Actions</h2>
+          <h2 style={{ marginTop: 0 }}>Appointment actions</h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {user?.role === 'patient' && ap.payment_status === 'unpaid' && isCancellable && <label className="form-group">Payment method
+            {user?.role === 'patient' && paymentOpen && isCancellable && ap.accepted_payment_methods.length > 1 && <label className="form-group">Payment method
               <select className="field-control" disabled={busy} value={ap.payment_method} onChange={async (event) => {
                 setBusy(true);
                 try {
@@ -381,11 +396,11 @@ export default function AppointmentDetailPage() {
                   setData((previous) => previous && { ...previous, appointment: data.appointment });
                 } catch (err) { showToast(getApiErrorMessage(err, 'Could not change the payment method.'), 'error'); }
                 finally { setBusy(false); }
-              }}>{ap.accepted_payment_methods.map((method) => <option key={method} value={method}>{method === 'cash' ? 'Reception counter' : 'Online'}</option>)}</select>
+              }}>{ap.accepted_payment_methods.map((method) => <option key={method} value={method} disabled={method === 'online' && !data.gateway_enabled}>{method === 'cash' ? 'Reception counter' : 'Online'}</option>)}</select>
             </label>}
-            {user?.role === 'patient' && ap.payment_method === 'online' &&
-              ap.payment_status === 'unpaid' &&
-              ['pending', 'confirmed'].includes(ap.status) && (
+            {user?.role === 'patient' && ap.payment_method === 'online' && paymentOpen && isCancellable && !data.gateway_enabled &&
+              <p className="workflow-note">Online checkout is currently unavailable.</p>}
+            {user?.role === 'patient' && ap.payment_method === 'online' && paymentOpen && isCancellable && data.gateway_enabled && (
                 <button
                   type="button"
                   className="button button-primary"
@@ -407,12 +422,12 @@ export default function AppointmentDetailPage() {
               </button>
             )}
 
-            {isStaff && ap.status === 'confirmed' && (
+            {isStaff && ap.status === 'confirmed' && data.consultation_started && (
               <>
                 <button
                   type="button"
                   className="button button-outline"
-                  disabled={busy}
+                  disabled={busy || ap.payment_status !== 'paid'}
                   onClick={() => handleStatusChange('completed')}
                 >
                   <Icon id="ic-check" /> Mark Completed
@@ -513,7 +528,7 @@ export default function AppointmentDetailPage() {
               </thead>
               <tbody>
                 {ap.transactions.map((tx) => (
-                  <tr key={tx.id} id={`payment-${tx.id}`}>
+                  <tr key={tx.id} id={`payment-${tx.id}`} className={hash === `#payment-${tx.id}` ? 'payment-row-highlight' : undefined}>
                     <td>{tx.kind_display}</td>
                     <td>{tx.method_display}</td>
                     <td>
@@ -600,6 +615,6 @@ export default function AppointmentDetailPage() {
           </div>
         </div>
       )}
-    </AppLayout>
+    </>
   );
 }

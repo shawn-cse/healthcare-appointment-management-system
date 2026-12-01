@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { PublicLayout } from '../components/Layout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 
@@ -50,7 +49,7 @@ export default function LoginPage() {
   };
 
   return (
-    <PublicLayout>
+    <>
       <div className="auth-background">
         <div className="container auth-container">
           <div className="auth-card">
@@ -167,6 +166,6 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
-    </PublicLayout>
+    </>
   );
 }

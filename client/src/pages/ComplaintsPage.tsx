@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { AttachmentLink } from '../components/AttachmentLink.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { ManagementTable } from '../components/ManagementTable.tsx';
 import { LoadingScreen, StatusPill, formatDateTime } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -15,9 +14,9 @@ export default function ComplaintsPage() {
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
   useEffect(() => { api.get<{ complaints: Complaint[] }>('/complaints').then(({ data }) => setTickets(data.complaints)).catch((err) => setError(getApiErrorMessage(err, 'Could not load complaints.'))); }, []);
-  return <AppLayout>
-    <div className="page-heading"><h1>{user?.role === 'patient' ? 'Complaint & Support' : 'Support'}</h1>
-      {user?.role !== 'admin' && <Link to="/complaints/new" className="button button-primary">{user?.role === 'patient' ? 'Complaint & Support' : 'New request'}</Link>}
+  return <>
+    <div className="page-heading"><h1>{user?.role === 'patient' ? 'Help & support' : 'Support'}</h1>
+      {user?.role !== 'admin' && <Link to="/complaints/new" className="button button-primary">New request</Link>}
     </div>
     {error ? <p role="alert">{error}</p> : !tickets ? <LoadingScreen /> : <ManagementTable
       rows={user?.role === 'patient' ? tickets : tickets.filter((item) => (!status || item.status === status) && (!category || item.category === category))}
@@ -36,7 +35,7 @@ export default function ComplaintsPage() {
         { heading: 'Date', value: (item) => item.created_at, cell: (item) => formatDateTime(item.created_at) },
         { heading: 'Status', value: (item) => item.status_display, cell: (item) => <StatusPill status={item.status} label={item.status_display} /> },
       ]} />}
-  </AppLayout>;
+  </>;
 }
 
 export function ComplaintDetailPage() {
@@ -55,7 +54,7 @@ export function ComplaintDetailPage() {
     } catch (err) { setError(getApiErrorMessage(err, 'Could not send the reply.')); }
     finally { setSaving(false); }
   }
-  return <AppLayout><div className="page-heading"><h1>{ticket?.subject || 'Complaint details'}</h1><Link to="/complaints" className="button button-outline">{user?.role === 'patient' ? 'Back to Complaint & Support' : 'Back to complaints'}</Link></div>
+  return <><div className="page-heading"><h1>{ticket?.subject || 'Complaint details'}</h1><Link to="/complaints" className="button button-outline">Back to support</Link></div>
     {error && <p role="alert">{error}</p>}
     {!ticket ? !error && <LoadingScreen /> : <section className="panel padded-panel">
       <p>{ticket.display_code} · {ticket.category_display} · {formatDateTime(ticket.created_at)} <StatusPill status={ticket.status} label={ticket.status_display} /></p>
@@ -71,5 +70,5 @@ export function ComplaintDetailPage() {
         <button className="button button-primary" disabled={saving || !draft.trim()}>Send reply</button>
       </form>}
     </section>}
-  </AppLayout>;
+  </>;
 }

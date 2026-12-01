@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { AppLayout, PublicLayout } from '../components/Layout.tsx';
 import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ProfessionalDetails } from '../components/DoctorCard.tsx';
@@ -18,22 +17,26 @@ export default function DoctorDetailPage() {
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [weeklySchedules, setWeeklySchedules] = useState<WeeklyAvailability[]>([]);
   const [loading, setLoading] = useState(true);
+  const [gatewayEnabled, setGatewayEnabled] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
     setNotFound(false);
     api
-      .get<{ doctor: Doctor; weekly_schedules: WeeklyAvailability[]; upcoming_slots: AppointmentSlot[] }>(
-        `/catalog/doctors/${identifier}`
+      .get<{ doctor: Doctor; weekly_schedules: WeeklyAvailability[]; upcoming_slots: AppointmentSlot[]; gateway_enabled: boolean }>(
+        `/catalog/doctors/${identifier}`, { signal: controller.signal }
       )
       .then((res) => {
         setDoctor(res.data.doctor);
+        setGatewayEnabled(res.data.gateway_enabled);
         setSlots(res.data.upcoming_slots.filter((slot) => slot.booking_open));
         setWeeklySchedules(res.data.weekly_schedules || []);
       })
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) setNotFound(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [identifier]);
 
   useEffect(() => {
@@ -42,19 +45,17 @@ export default function DoctorDetailPage() {
     return () => cancelAnimationFrame(frame);
   }, [hash, loading]);
 
-  const Wrapper = user ? AppLayout : PublicLayout;
-
   if (loading) {
     return (
-      <Wrapper>
+      <>
         <LoadingScreen />
-      </Wrapper>
+      </>
     );
   }
 
   if (notFound || !doctor) {
     return (
-      <Wrapper>
+      <>
         <div className="container" style={{ padding: '48px 0' }}>
           <div className="panel empty-state">
             <h3>Specialist doctor not found</h3>
@@ -64,12 +65,12 @@ export default function DoctorDetailPage() {
             </Link>
           </div>
         </div>
-      </Wrapper>
+      </>
     );
   }
 
   return (
-    <Wrapper>
+    <>
       <div className="doctor-profile-page container">
         <div className="profile-top-bar">
           <Link className="back-link" to="/doctors">
@@ -168,7 +169,9 @@ export default function DoctorDetailPage() {
             </ul>
           ) : <p>No recurring consultation times have been published.</p>}
           <h2 id="booking">Book appointment</h2>
-          {slots.length ? (
+          {user?.role === 'doctor' ? <p>Manage consultation times from your workspace.</p>
+            : !gatewayEnabled && !doctor.accepted_payment_methods.includes('cash') ? <p>Online checkout is currently unavailable.</p>
+            : slots.length ? (
             <>
               <label className="form-group">
                 Available date
@@ -180,7 +183,9 @@ export default function DoctorDetailPage() {
               </label>
               <div className="consultation-times">
                 {slots.filter((slot) => slot.date === selectedDate).map((slot) => (
-                  <Link key={slot.id} className="button button-outline" to={user ? `/book/${slot.id}` : `/login/patient?next=${encodeURIComponent(`/book/${slot.id}`)}`}>
+                  <Link key={slot.id} className="button button-outline" to={user?.role === 'admin' || user?.role === 'receptionist'
+                    ? `/reception/book?doctor=${doctor.id}&date=${slot.date}`
+                    : user ? `/book/${slot.id}` : `/login/patient?next=${encodeURIComponent(`/book/${slot.id}`)}`}>
                     {slot.start_time_12h}–{slot.end_time_12h}
                   </Link>
                 ))}
@@ -189,6 +194,6 @@ export default function DoctorDetailPage() {
           ) : <p>No appointments are currently open for booking.</p>}
         </section>
       </div>
-    </Wrapper>
+    </>
   );
 }

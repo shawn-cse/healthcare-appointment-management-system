@@ -24,7 +24,7 @@ export function PageSizeControl({ size, onChange }: { size: number; onChange: (s
   </select>;
 }
 
-export function ManagementTable<T>({ rows, columns, rowKey, filters, dateColumn = 0, showSortSelect = true, paginate = true }: {
+export function ManagementTable<T>({ rows, columns, rowKey, filters, dateColumn = 0, showSortSelect = false, paginate = true }: {
   rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string | number; filters?: ReactNode; dateColumn?: number; showSortSelect?: boolean; paginate?: boolean;
 }) {
   const [query, setQuery] = useState('');

@@ -6,6 +6,26 @@ import { useToast } from '../context/ToastContext.tsx';
 import type { Department } from '../types/index.ts';
 import { Icon } from './Icons.tsx';
 
+function PageContent({ children }: { children: React.ReactNode }) {
+  const content = useRef<HTMLDivElement>(null);
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname, hash]);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const animation = content.current?.animate?.([{ opacity: 0.55 }, { opacity: 1 }], {
+      duration: 180,
+      easing: 'ease-out',
+    });
+    return () => animation?.cancel();
+  }, [pathname]);
+
+  return <div ref={content}>{children}</div>;
+}
+
 interface NavItem {
   to: string;
   label: string;
@@ -40,28 +60,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     };
   }, [collapsed, mobileNavOpen]);
 
-  const [progressWidth, setProgressWidth] = useState(0);
-  const [progressActive, setProgressActive] = useState(false);
-
   useEffect(() => {
     setMobileNavOpen(false);
     setDropdownOpen(false);
   }, [location.pathname, location.search]);
-
-  useEffect(() => {
-    setProgressActive(true);
-    setProgressWidth(68);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    const t1 = window.setTimeout(() => setProgressWidth(100), 110);
-    const t2 = window.setTimeout(() => {
-      setProgressActive(false);
-      setProgressWidth(0);
-    }, 340);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, [location.pathname]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -83,14 +85,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  if (!user) return <PublicLayout>{children}</PublicLayout>;
+  if (!user) return null;
 
   const dashboard = { to: '/dashboard', label: 'Dashboard', icon: 'ic-grid' };
-  const appointments = { to: '/appointments', label: 'Appointment Management', icon: 'ic-calendar' };
-  const payments = { to: '/payments', label: 'Payment Management', icon: 'ic-wallet' };
-  const refunds = { to: '/finance/refunds', label: 'Refund Management', icon: 'ic-wallet' };
-  const complaints = { to: '/service/complaints', label: 'Complaint Management', icon: 'ic-alert' };
-  const directory = { to: '/staff', label: 'Staff and Doctor List', icon: 'ic-users' };
+  const appointments = { to: '/appointments', label: 'Appointments', icon: 'ic-calendar' };
+  const payments = { to: '/payments', label: 'Payments', icon: 'ic-wallet' };
+  const refunds = { to: '/finance/refunds', label: 'Refunds', icon: 'ic-wallet' };
+  const complaints = { to: '/service/complaints', label: 'Complaints', icon: 'ic-alert' };
+  const directory = { to: '/staff', label: 'Doctors & staff', icon: 'ic-users' };
   const support = { to: '/complaints', label: 'Support', icon: 'ic-help' };
   const personalComplaints = { ...support, label: 'Complaint & Support' };
   const groups: { label?: string; items: NavItem[] }[] = [];
@@ -98,26 +100,34 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     groups.push({ items: [user.role === 'patient' ? personalComplaints : support] });
   } else if (user.role === 'patient') {
     groups.push({ items: [dashboard,
-      { to: '/doctors', label: 'Find Doctors', icon: 'ic-stethoscope' },
-      { ...appointments, label: 'My Appointments' }, { ...payments, label: 'My Payments' }, personalComplaints,
+      { to: '/doctors', label: 'Find doctors', icon: 'ic-stethoscope' },
+      { ...appointments, label: 'My appointments' }, { ...payments, label: 'My payments' },
+      { ...support, label: 'Help & support' },
     ] });
   } else if (user.role === 'doctor') {
     groups.push({ items: [dashboard, appointments,
-      { to: '/schedules', label: 'Schedule Management', icon: 'ic-clock' },
-      ...(user.doctor_profile_id ? [{ to: `/doctors/${user.doctor_profile_id}/rules`, label: 'Fees & Appointment Rules', icon: 'ic-settings' }] : []),
-      complaints, directory, support,
+      { to: '/schedules', label: 'My schedule', icon: 'ic-clock' },
+      ...(user.doctor_profile_id ? [{ to: `/doctors/${user.doctor_profile_id}/rules`, label: 'Fees & booking rules', icon: 'ic-settings' }] : []),
+    ] }, { label: 'Hospital', items: [
+      { to: '/reports', label: 'My reports', icon: 'ic-chart' }, complaints, directory, support,
     ] });
   } else if (user.role === 'receptionist') {
-    groups.push({ items: [dashboard, { to: '/reception/book', label: 'Create Appointment', icon: 'ic-plus' }, appointments, payments, refunds, directory, support] });
+    groups.push({ items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }, payments, refunds] },
+      { label: 'Hospital', items: [directory, complaints, support] });
   } else {
-    groups.push({ items: [dashboard, { ...directory, label: 'Doctors & Staff Management' },
-      appointments, { to: '/reception/book', label: 'Register Booking', icon: 'ic-plus' },
-      { to: '/rooms', label: 'Room Management', icon: 'ic-building' },
-      { to: '/departments', label: 'Department Management', icon: 'ic-building' },
-      payments, refunds, { ...complaints, label: 'Complaints & Support' },
-      { to: '/reports', label: 'Reports & Analytics', icon: 'ic-chart' },
-      { to: '/activity-log', label: 'Activity Log', icon: 'ic-clipboard' },
-    ] });
+    groups.push(
+      { items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }] },
+      { label: 'Hospital', items: [directory,
+        { to: '/departments', label: 'Departments', icon: 'ic-building' },
+        { to: '/rooms', label: 'Rooms', icon: 'ic-building' },
+        { ...complaints, label: 'Complaints & support' },
+      ] },
+      { label: 'Finance', items: [payments, refunds] },
+      { label: 'Oversight', items: [
+        { to: '/reports', label: 'Reports & analytics', icon: 'ic-chart' },
+        { to: '/activity-log', label: 'Activity log', icon: 'ic-clipboard' },
+      ] },
+    );
   }
 
   const toggleNav = () => {
@@ -183,7 +193,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <nav className="nav-list" aria-label="Main navigation">
             {groups.map((group, index) => <div className="nav-group" key={group.label || index}>
               {group.label && <div className="nav-eyebrow">{group.label}</div>}
-              {group.items.map((item) => <NavLink key={item.to} to={item.to} end className={({ isActive }) => isActive ? 'active' : ''}>
+              {group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.to === '/doctors'} className={({ isActive }) =>
+                isActive || (item.to === '/service/complaints' && location.pathname === '/service/support') ? 'active' : ''
+              }>
                 <Icon id={item.icon} /> <span>{item.label}</span>
               </NavLink>)}
             </div>)}
@@ -325,12 +337,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="main-content" id="main-content">
-          <div className={`page-progress-bar ${progressActive ? 'is-active' : ''}`} aria-hidden="true">
-            <div className="page-progress-inner" style={{ width: `${progressWidth}%` }} />
-          </div>
-          <div key={location.pathname} className="gh-page-transition">
-            {children}
-          </div>
+          <PageContent>{children}</PageContent>
           <footer className="app-footer">
             <span>
               © {new Date().getFullYear()} Green Hospital. Clinical Care &amp; Patient Management
@@ -344,13 +351,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 }
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
   const location = useLocation();
   const [navExpanded, setNavExpanded] = useState(false);
   const [footerDepartments, setFooterDepartments] = useState<Department[]>([]);
 
   useEffect(() => {
-    if (user) return;
     let active = true;
     api
       .get<{ departments: Department[] }>('/catalog/departments')
@@ -361,17 +366,11 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, []);
 
   useEffect(() => {
     setNavExpanded(false);
   }, [location.pathname, location.search, location.hash]);
-
-  useEffect(() => {
-    if (!location.hash) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [location.pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -390,10 +389,6 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
       document.body.classList.remove('public-layout');
     };
   }, []);
-
-  if (user) {
-    return <AppLayout>{children}</AppLayout>;
-  }
 
   return (
     <>
@@ -474,9 +469,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="public-main-content">
-        <div key={location.pathname} className="gh-page-transition">
-          {children}
-        </div>
+        <PageContent>{children}</PageContent>
       </main>
 
       <footer className="public-footer">

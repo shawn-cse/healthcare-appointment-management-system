@@ -3,7 +3,6 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
-import { PublicLayout } from '../components/Layout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 
@@ -154,15 +153,13 @@ export default function RegisterPage() {
   };
 
   return (
-    <PublicLayout>
+    <>
       <div className="auth-background register-auth-bg">
         <div className="container register-container">
           <div className="register-intro">
-            <p className="eyebrow">JOIN GREEN HOSPITAL</p>
-            <h1>Care begins here.</h1>
+            <h1>Patient registration</h1>
             <p>
-              Create a patient account to book specialist appointments, view consultation schedules,
-              and track your visits in one place.
+              Register to book consultations and track appointments and payments.
             </p>
           </div>
 
@@ -405,6 +402,6 @@ export default function RegisterPage() {
           </div>
         </div>
       </div>
-    </PublicLayout>
+    </>
   );
 }

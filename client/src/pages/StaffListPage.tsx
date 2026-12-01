@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker, GreenTimePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { SortableColumn } from '../components/ManagementTable.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -62,6 +61,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
 
   // Unified Editor Modal State (Create or Edit right on this single page)
   const [editorOpen, setEditorOpen] = useState(false);
+  const [savedReceptionist, setSavedReceptionist] = useState('');
   const [editUserId, setEditUserId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -188,11 +188,9 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       setChamberId(resolvedChamber ? String(resolvedChamber) : '');
       setDepartmentId(m.doctor_profile?.department_id ? String(m.doctor_profile.department_id) : '');
       setGender((m.doctor_profile?.gender || m.gender || 'male') as 'male' | 'female' | 'other');
-      setReceptionistId(
-        m.doctor_profile?.assigned_receptionist_id
-          ? String(m.doctor_profile.assigned_receptionist_id)
-          : ''
-      );
+      const assigned = m.doctor_profile?.assigned_receptionist_id;
+      setReceptionistId(assigned ? String(assigned) : '');
+      setSavedReceptionist(assigned ? String(assigned) : '');
       setDesignation(m.doctor_profile?.designation || 'Consultant');
       const combinedCreds = [
         m.doctor_profile?.qualifications?.trim(),
@@ -343,8 +341,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
         payload.department_id = departmentId || null;
         payload.gender = gender;
         if (registrationNumber.trim()) payload.registration_number = registrationNumber.trim();
-        payload.professional_experience = '';
-        payload.assigned_receptionist_id = receptionistId || null;
+        if (!editUserId || savedReceptionist !== receptionistId) payload.assigned_receptionist_id = receptionistId || null;
         payload.designation = designation.trim();
         payload.qualifications = qualifications.trim();
         if (sessionsChanged || !editUserId) payload.schedule_rules = sessions;
@@ -403,7 +400,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
   const counts = data?.counts || { all: 0, doctor: 0, receptionist: 0, admin: 0 };
 
   return (
-    <AppLayout>
+    <>
       <div className="staff-directory-page">
         <div className="page-heading">
           <div>
@@ -568,9 +565,10 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                                 className="button button-small button-outline"
                                 onClick={() => openEditModal(m)}
                               >
-                                Manage
+                                Edit account
                               </button>
                             )}
+                            {m.doctor_profile && <Link className="button button-small button-outline" to={`/doctors/${m.doctor_profile.id}/rules`}>Booking rules</Link>}
                           </div>
                         </td>}
                       </tr>
@@ -707,6 +705,6 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
         </div>,
         document.body
       )}
-    </AppLayout>
+    </>
   );
 }

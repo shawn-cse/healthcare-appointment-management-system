@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { BookingRules, VisitField } from '../components/BookingFields.tsx';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
-import { Icon } from '../components/Icons.tsx';
-import { AppLayout } from '../components/Layout.tsx';
-import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
+import { LoadingScreen, hospitalDate } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Department, Doctor } from '../types/index.ts';
 
@@ -29,23 +27,17 @@ export default function StaffBookPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [doctorSearch, setDoctorSearch] = useState('');
-  const [selectedDepts, setSelectedDepts] = useState<string[]>([]);
-  const [genderMale, setGenderMale] = useState(false);
-  const [genderFemale, setGenderFemale] = useState(false);
+  const [department, setDepartment] = useState('');
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
+  const [gatewayEnabled, setGatewayEnabled] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [slotError, setSlotError] = useState('');
 
   const [doctorId, setDoctorId] = useState(searchParams.get('doctor') || '');
-  const [date, setDate] = useState(() => {
-    const today = new Date();
-    const y = today.getFullYear();
-    const m = String(today.getMonth() + 1).padStart(2, '0');
-    const d = String(today.getDate()).padStart(2, '0');
-    return searchParams.get('date') || `${y}-${m}-${d}`;
-  });
+  const [date, setDate] = useState(() => searchParams.get('date') || hospitalDate());
   const [slots, setSlots] = useState<SlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotId, setSlotId] = useState('');
@@ -53,27 +45,25 @@ export default function StaffBookPage() {
   const [phone, setPhone] = useState('');
   const [matchedPatient, setMatchedPatient] = useState<MatchedPatient | null>(null);
   const [lookupChecked, setLookupChecked] = useState(false);
-  const [identityVerified, setIdentityVerified] = useState(true);
+  const [identityVerified, setIdentityVerified] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
   const [gender, setGender] = useState('');
   const [visitType, setVisitType] = useState<'first' | 'followup' | 'report'>('first');
   const [source, setSource] = useState<'desk' | 'phone' | 'web'>('desk');
-  const [paymentChoice, setPaymentChoice] = useState<'cash' | 'later' | 'online'>('later');
+  const [paymentChoice, setPaymentChoice] = useState<'' | 'cash' | 'later' | 'online'>('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    api
-      .get<{ doctors: Doctor[] }>('/catalog/schedules?bookable=1')
-      .then((res) => {
-        setDoctors(res.data.doctors || []);
-      })
-      .catch((err) => {
-        showToast(getApiErrorMessage(err, 'Could not load doctors.'), 'error');
-      })
-      .finally(() => setLoadingDocs(false));
-  }, [showToast]);
+    const controller = new AbortController();
+    api.get<{ doctors: Doctor[]; gateway_enabled: boolean }>('/catalog/schedules?bookable=1', { signal: controller.signal })
+      .then(({ data }) => { setDoctors(data.doctors); setGatewayEnabled(data.gateway_enabled); })
+      .catch((err) => { if (!controller.signal.aborted) setLoadError(getApiErrorMessage(err, 'Could not load doctors.')); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingDocs(false); });
+    return () => controller.abort();
+  }, []);
 
   const departments = useMemo(() => {
     const map = new Map<number, Department>();
@@ -85,128 +75,60 @@ export default function StaffBookPage() {
 
   const filteredDoctors = useMemo(() => {
     const terms = doctorSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const targetGender =
-      genderMale && !genderFemale ? 'male' : genderFemale && !genderMale ? 'female' : 'all';
-
-    return doctors.filter((d) => {
-      if (selectedDepts.length > 0 && !selectedDepts.includes(String(d.department_id))) {
-        return false;
-      }
-      if (targetGender !== 'all' && d.gender !== targetGender) {
-        return false;
-      }
-      if (terms.length > 0) {
-        const haystack = [
-          d.full_doctor_title,
-          d.name,
-          d.first_name,
-          d.last_name,
-          d.department?.name,
-          d.qualifications,
-          d.professional_experience,
-          d.active_room,
-          d.chamber?.room_number,
-          d.chamber?.name,
-          d.chamber?.building,
-          d.designation,
-          d.institute,
-          d.registration_number,
-          d.bmdc_display,
-          d.assigned_receptionist_name,
-          d.assigned_days_text,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!terms.every((t) => haystack.includes(t))) return false;
-      }
-      return true;
+    return doctors.filter((doctor) => {
+      const keywords = `${doctor.full_doctor_title} ${doctor.department?.name || ''} ${doctor.active_room}`.toLowerCase();
+      return (!department || String(doctor.department_id) === department) && terms.every((term) => keywords.includes(term));
     });
-  }, [doctors, doctorSearch, selectedDepts, genderMale, genderFemale]);
-
-  const toggleDept = (id: string) => {
-    setSelectedDepts((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const resetAllFilters = () => {
-    setDoctorSearch('');
-    setSelectedDepts([]);
-    setGenderMale(false);
-    setGenderFemale(false);
-  };
+  }, [doctors, doctorSearch, department]);
 
   useEffect(() => {
-    if (!doctorId || !date) {
-      setSlots([]);
-      setSlotId('');
-      return;
-    }
+    setSlots([]);
+    setSlotId('');
+    setSlotError('');
+    if (!doctorId || !date) { setSlotsLoading(false); return; }
+    const controller = new AbortController();
     setSlotsLoading(true);
-    api
-      .get<{ slots: SlotOption[] }>(`/slots?doctor=${doctorId}&date=${date}`)
-      .then((res) => {
-        const list = res.data.slots || [];
-        setSlots(list);
-        setSlotId(list.length > 0 ? String(list[0].id) : '');
+    api.get<{ slots: SlotOption[] }>('/slots', { params: { doctor: doctorId, date }, signal: controller.signal })
+      .then(({ data }) => {
+        setSlots(data.slots);
+        setSlotId(data.slots.length === 1 ? String(data.slots[0].id) : '');
       })
-      .catch(() => {
-        setSlots([]);
-        setSlotId('');
+      .catch((err) => {
+        if (!controller.signal.aborted) setSlotError(getApiErrorMessage(err, 'Could not load consultation times.'));
       })
-      .finally(() => setSlotsLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setSlotsLoading(false); });
+    return () => controller.abort();
   }, [doctorId, date]);
 
   useEffect(() => {
     const clean = phone.trim();
-    const stripped = clean.replace(/[\s\-+]/g, '');
-    if (!/^\d{10,15}$/.test(stripped)) {
-      setMatchedPatient(null);
-      setLookupChecked(false);
-      return;
-    }
+    if (!/^\d{10,15}$/.test(clean.replace(/[\s\-+]/g, ''))) return;
+    const controller = new AbortController();
+    setLookingUp(true);
     const timer = window.setTimeout(() => {
-      api
-        .get<{ patient: MatchedPatient | null }>(
-          `/patients/lookup?phone=${encodeURIComponent(clean)}`
-        )
-        .then((res) => {
-          const found = res.data.patient || null;
-          setMatchedPatient(found);
-          setLookupChecked(true);
-          if (found) {
-            setIdentityVerified(true);
-            setName(found.name || '');
-            if (typeof found.age === 'number') setAge(String(found.age));
-            if (found.gender) setGender(found.gender);
-          }
-        })
-        .catch(() => {
-          setMatchedPatient(null);
-          setLookupChecked(false);
-        });
+      api.get<{ patient: MatchedPatient | null }>('/patients/lookup', { params: { phone: clean }, signal: controller.signal })
+        .then(({ data }) => setMatchedPatient(data.patient))
+        .then(() => setLookupChecked(true))
+        .catch(() => undefined)
+        .finally(() => { if (!controller.signal.aborted) setLookingUp(false); });
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [phone]);
 
   const selectedDoc = doctors.find((d) => String(d.id) === doctorId) || null;
+  const cashAllowed = selectedDoc?.accepted_payment_methods.includes('cash') ?? false;
+  const onlineAllowed = gatewayEnabled && Boolean(selectedDoc?.accepted_payment_methods.includes('online') && identityVerified && matchedPatient);
   useEffect(() => {
-    if (!selectedDoc) return;
-    if (selectedDoc.accepted_payment_methods.includes('cash')) setPaymentChoice('later');
-    else setPaymentChoice('online');
-  }, [selectedDoc?.id, selectedDoc?.accepted_payment_methods.join(',')]);
-
-  const estFee = selectedDoc
-    ? visitType === 'followup'
-      ? selectedDoc.followup_fee
-      : visitType === 'report'
-        ? selectedDoc.report_fee
-        : selectedDoc.initial_fee
-    : 0;
+    setPaymentChoice((current) => {
+      if ((current === 'cash' || current === 'later') && cashAllowed) return current;
+      if (current === 'online' && onlineAllowed) return current;
+      return cashAllowed ? 'later' : onlineAllowed ? 'online' : '';
+    });
+  }, [cashAllowed, onlineAllowed]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || lookingUp || !paymentChoice || slotsLoading) return;
     if (!slotId) {
       showToast('Please select an open consultation slot.', 'warning');
       return;
@@ -242,363 +164,50 @@ export default function StaffBookPage() {
 
   if (loadingDocs) {
     return (
-      <AppLayout>
+      <>
         <LoadingScreen />
-      </AppLayout>
+      </>
     );
   }
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
-          <h1>Register Booking</h1>
+          <h1>Register booking</h1><p>Book a consultation for a patient at the front desk or by phone.</p>
         </div>
         <div className="heading-actions">
           <Link className="button button-outline" to="/appointments">
-            View Desk Queue
+            View appointments
           </Link>
         </div>
       </div>
 
+      {loadError && <p role="alert" className="form-errors">{loadError}</p>}
       {!selectedDoc ? (
-        <div className="directory-layout">
-          <aside className="directory-sidebar">
-            <div className="filter-panel panel">
-              <div className="filter-header">
-                <div className="filter-title">
-                  <Icon id="ic-filter" />
-                  <h3>Search &amp; Filters</h3>
-                </div>
-                <button type="button" className="filter-reset-link" onClick={resetAllFilters}>
-                  Reset All
-                </button>
-              </div>
-
-              <form className="directory-filter-form" onSubmit={(e) => e.preventDefault()}>
-                <div className="filter-group">
-                  <div className="filter-label-row">
-                    <label htmlFor="staff-doctor-search-input" className="filter-group-title">
-                      Search Doctor
-                    </label>
-                    {doctorSearch && (
-                      <button
-                        type="button"
-                        className="quick-clear-link"
-                        onClick={() => {
-                          setDoctorSearch('');
-                          searchInputRef.current?.focus();
-                        }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="filter-search-box">
-                    <Icon id="ic-search" className="icon search-icon" />
-                    <input
-                      ref={searchInputRef}
-                      type="text"
-                      id="staff-doctor-search-input"
-                      className="filter-search-input"
-                      placeholder="Search doctor name, specialty, room..."
-                      value={doctorSearch}
-                      onChange={(e) => setDoctorSearch(e.target.value)}
-                      autoComplete="off"
-                    />
-                    {doctorSearch && (
-                      <button
-                        type="button"
-                        className="clear-search-btn"
-                        title="Clear search"
-                        onClick={() => {
-                          setDoctorSearch('');
-                          searchInputRef.current?.focus();
-                        }}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="filter-group">
-                  <div className="filter-label-row">
-                    <label className="filter-group-title">Specialty Department</label>
-                    {selectedDepts.length > 0 && (
-                      <button
-                        type="button"
-                        className="quick-clear-link"
-                        onClick={() => setSelectedDepts([])}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="dept-checkbox-list">
-                    {departments.map((dep) => {
-                      const depId = String(dep.id);
-                      return (
-                        <label key={dep.id} className="filter-check-row">
-                          <input
-                            type="checkbox"
-                            className="dept-check-input"
-                            checked={selectedDepts.includes(depId)}
-                            onChange={() => toggleDept(depId)}
-                          />
-                          <span className="custom-check-box">
-                            <svg className="check-tick-icon" viewBox="0 0 16 16">
-                              <path
-                                d="M3.5 8.5L6.5 11.5L12.5 4.5"
-                                fill="none"
-                                stroke="#ffffff"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          </span>
-                          <span className="check-label-text">{dep.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="filter-group">
-                  <label className="filter-group-title">Doctor Gender</label>
-                  <div className="gender-checkbox-list">
-                    <label className="filter-check-row">
-                      <input
-                        type="checkbox"
-                        className="gender-check-input"
-                        checked={genderMale}
-                        onChange={(e) => setGenderMale(e.target.checked)}
-                      />
-                      <span className="custom-check-box">
-                        <svg className="check-tick-icon" viewBox="0 0 16 16">
-                          <path
-                            d="M3.5 8.5L6.5 11.5L12.5 4.5"
-                            fill="none"
-                            stroke="#ffffff"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </span>
-                      <span className="check-label-text">Male</span>
-                    </label>
-                    <label className="filter-check-row">
-                      <input
-                        type="checkbox"
-                        className="gender-check-input"
-                        checked={genderFemale}
-                        onChange={(e) => setGenderFemale(e.target.checked)}
-                      />
-                      <span className="custom-check-box">
-                        <svg className="check-tick-icon" viewBox="0 0 16 16">
-                          <path
-                            d="M3.5 8.5L6.5 11.5L12.5 4.5"
-                            fill="none"
-                            stroke="#ffffff"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </span>
-                      <span className="check-label-text">Female</span>
-                    </label>
-                  </div>
-                </div>
-              </form>
+        <section className="panel padded-panel workflow-form">
+          <div className="form-grid two-col">
+            <label className="form-group">Search doctors
+              <input className="field-control" type="search" value={doctorSearch} placeholder="Name, department, or room"
+                onChange={(e) => setDoctorSearch(e.target.value)} />
+            </label>
+            <label className="form-group">Department
+              <select className="field-control" value={department} onChange={(e) => setDepartment(e.target.value)}>
+                <option value="">All departments</option>
+                {departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <div className="form-group full">
+              <label htmlFor="sb-doctor">Doctor</label>
+              <select id="sb-doctor" className="field-control" value="" disabled={!filteredDoctors.length} onChange={(e) => setDoctorId(e.target.value)}>
+                <option value="">{filteredDoctors.length ? 'Select a doctor' : 'No doctors match'}</option>
+                {filteredDoctors.map((doctor) => <option key={doctor.id} value={doctor.id}>
+                  {doctor.full_doctor_title}{doctor.department ? ` ? ${doctor.department.name}` : ''}
+                </option>)}
+              </select>
             </div>
-          </aside>
-
-          <main className="directory-main">
-            <div className="results-meta-bar">
-              <span className="results-text">
-                Showing <b>{filteredDoctors.length}</b> of <b>{doctors.length}</b> specialist doctors
-                {doctorSearch.trim() && (
-                  <span>
-                    {' '}
-                    matching &quot;<b>{doctorSearch.trim()}</b>&quot;
-                  </span>
-                )}
-              </span>
-            </div>
-
-            <div className="directory-cards-grid">
-              {filteredDoctors.length ? (
-                filteredDoctors.map((d) => (
-                  <article key={d.id} className="doctor-card panel">
-                    <div className="doctor-card-top">
-                      <div className="doctor-avatar-wrapper">
-                        {d.avatar ? (
-                          <img
-                            src={d.avatar}
-                            alt={d.full_doctor_title}
-                            className="doctor-avatar-img"
-                          />
-                        ) : (
-                          <div className="doctor-avatar-circle">
-                            <svg className="doctor-vector-avatar" viewBox="0 0 64 64">
-                              <use href={`#${d.default_avatar}`} />
-                            </svg>
-                          </div>
-                        )}
-                      </div>
-                      <div className="doctor-primary-meta">
-                        <div className="doctor-badge-row">
-                          <span className="dept-tag">
-                            {d.department?.name || 'General Consultation'}
-                          </span>
-                          {d.bmdc_display && <span className="bmdc-tag">{d.bmdc_display}</span>}
-                        </div>
-                        <h2 className="doctor-name-heading">
-                          <Link to={`/doctors/${d.profile_slug}`}>{d.full_doctor_title}</Link>
-                        </h2>
-                        <p className="doctor-designation-text">{d.designation}</p>
-                      </div>
-                    </div>
-
-                    <div className="doctor-card-middle">
-                      <div className="doctor-qual-block">
-                        <div className="qual-label">
-                          <Icon id="ic-stethoscope" />
-                          <span>Degrees &amp; Qualifications</span>
-                        </div>
-                        <div className="qual-list">
-                          {d.qualifications_list.length ? (
-                            d.qualifications_list.map((line, i) => (
-                              <div key={i} className="qual-line">
-                                <span className="qual-dot" />
-                                <span className="qual-text">{line}</span>
-                              </div>
-                            ))
-                          ) : (
-                            <div className="qual-line">
-                              <span className="qual-dot" />
-                              <span className="qual-text">MBBS, Specialist Consultant</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="doctor-chamber-section">
-                        {d.active_room && (
-                          <div className="chamber-info-item">
-                            <span className="chamber-icon-box chamber-icon-building">
-                              <Icon id="ic-building" />
-                            </span>
-                            <span className="chamber-info-text">
-                              <span className="chamber-lbl">Room No:</span>
-                              <b className="chamber-val">{d.active_room}</b>
-                            </span>
-                          </div>
-                        )}
-                        <div className="chamber-info-item">
-                          <span className="chamber-icon-box chamber-icon-user">
-                            <Icon id="ic-user" />
-                          </span>
-                          <span className="chamber-info-text">
-                            <span className="chamber-lbl">Receptionist:</span>
-                            <b className="chamber-val">{d.assigned_receptionist_name}</b>
-                          </span>
-                        </div>
-                        <div className="chamber-info-item helpline-item">
-                          <span className="chamber-icon-box chamber-icon-phone">
-                            <Icon id="ic-phone" />
-                          </span>
-                          <span className="chamber-info-text">
-                            <span className="chamber-lbl">Helpline:</span>
-                            <a
-                              href={`tel:${d.active_contact || '+88096100016211'}`}
-                              className="helpline-link"
-                            >
-                              <b>{d.active_contact || '+88096100016211'}</b>
-                            </a>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="doctor-fees-grid">
-                        <div className="fee-tile">
-                          <span className="fee-tile-label">1st Visit / New</span>
-                          <b className="fee-tile-amount">Tk. {Math.round(d.initial_fee)}</b>
-                        </div>
-                        <div className="fee-tile">
-                          <span className="fee-tile-label">
-                            Follow-up (<small>{d.followup_within_days}d</small>)
-                          </span>
-                          <b className="fee-tile-amount">Tk. {Math.round(d.followup_fee)}</b>
-                        </div>
-                        <div className="fee-tile">
-                          <span className="fee-tile-label">Report Review</span>
-                          <b className="fee-tile-amount">Tk. {Math.round(d.report_fee)}</b>
-                        </div>
-                      </div>
-
-                      <div className="doctor-schedule-preview">
-                        <div className="schedule-label">
-                          <Icon id="ic-clock" />
-                          <span>APPOINTMENT SCHEDULE:</span>
-                        </div>
-                        <div className="schedule-pills-wrap">
-                          {d.weekly.length ? (
-                            d.weekly.map((sched) => (
-                              <div key={sched.id} className="sched-pill">
-                                <span className="sched-day-badge">
-                                  {sched.weekday_short.toUpperCase()}
-                                </span>
-                                <span className="sched-time-text">
-                                  {sched.start_time_12h}–{sched.end_time_12h}
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <span className="sched-pill sched-pill-open">
-                              Consultation by Appointment
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="doctor-card-bottom">
-                      <button
-                        type="button"
-                        className="button button-primary button-full appt-action-btn"
-                        onClick={() => setDoctorId(String(d.id))}
-                      >
-                        <span>Register Booking</span>
-                        <Icon id="ic-arrow" className="icon btn-arrow-icon" />
-                      </button>
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <div className="panel empty-state full-grid">
-                  <span className="empty-icon">
-                    <Icon id="ic-search" />
-                  </span>
-                  <h3>No doctors found matching your filters</h3>
-                  <p>
-                    Try adjusting your search query, or clear your department and gender filters.
-                  </p>
-                  <button
-                    type="button"
-                    className="button button-outline"
-                    onClick={resetAllFilters}
-                  >
-                    <Icon id="ic-filter" /> Clear All Filters
-                  </button>
-                </div>
-              )}
-            </div>
-          </main>
-        </div>
+          </div>
+        </section>
       ) : (
         <>
           <div className="panel desk-doctor-heading" style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -616,12 +225,10 @@ export default function StaffBookPage() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="content-columns">
-            <div className="panel">
-              <div className="panel-header">
-                <h2>1. Consultation Session</h2>
-              </div>
-              <div className="form-grid two-col" style={{ padding: 20 }}>
+          <form onSubmit={handleSubmit} className="panel padded-panel workflow-form">
+            <section>
+              <h2>Consultation time</h2>
+              <div className="form-grid two-col">
                 <div className="form-group">
                   <label htmlFor="sb-date">Consultation Date</label>
                   <GreenDatePicker
@@ -630,8 +237,9 @@ export default function StaffBookPage() {
                     onChange={setDate}
                     minToday
                     required
-                    placeholder="Select date..."
+                    placeholder="Select date?"
                   />
+                  {selectedDoc.assigned_days_display.length > 0 && <small>Consultation days: {selectedDoc.assigned_days_display.join(', ')}</small>}
                 </div>
 
                 <div className="form-group">
@@ -649,42 +257,44 @@ export default function StaffBookPage() {
                     ) : slots.length === 0 ? (
                       <option value="">No open slots on this date</option>
                     ) : (
-                      slots.map((s) => (
+                      [<option key="blank" value="">Select a time</option>, ...slots.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.label} ({s.remaining}/{s.capacity} left)
                         </option>
-                      ))
+                      ))]
                     )}
                   </select>
                 </div>
               </div>
 
-              <div className="panel-header" style={{ borderTop: '1px solid var(--line)' }}>
-                <div>
-                  <h2>2. Patient Information</h2>
-                  <p>
-                    Enter patient phone number — existing accounts auto-fill and link immediately;
-                    walk-in/phone bookings link automatically if they register later.
-                  </p>
-                </div>
-              </div>
-
-              <div className="form-grid two-col" style={{ padding: '20px' }}>
+              {slotError && <p className="form-errors" role="alert">{slotError}</p>}
+            </section>
+            <section>
+              <h2>Patient details</h2>
+              <div className="form-grid two-col">
                 <div className="form-group">
-                  <label htmlFor="sb-phone">Patient Phone No *</label>
+                  <label htmlFor="sb-phone">Patient phone *</label>
                   <input
                     id="sb-phone"
                     type="tel"
                     className="field-control"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      if (identityVerified) { setName(''); setAge(''); setGender(''); }
+                      setMatchedPatient(null);
+                      setLookupChecked(false);
+                      setLookingUp(false);
+                      setIdentityVerified(false);
+                      setVisitType('first');
+                      setPhone(e.target.value);
+                    }}
                     placeholder="01XXXXXXXXX"
                     required
                   />
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="sb-name">Patient Name *</label>
+                  <label htmlFor="sb-name">Patient name *</label>
                   <input
                     id="sb-name"
                     type="text"
@@ -701,16 +311,29 @@ export default function StaffBookPage() {
                     <div className="notice notice-success">
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                         <div>
-                          <strong>Registered Patient Account Found:</strong> {matchedPatient.name}
+                          <strong>Account found:</strong> {matchedPatient.name}
                           {matchedPatient.username ? ` (@${matchedPatient.username})` : ''} — details auto-filled.
                         </div>
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 700 }}>
                           <input
                             type="checkbox"
                             checked={identityVerified}
-                            onChange={(e) => setIdentityVerified(e.target.checked)}
+                            onChange={(e) => {
+                              const selected = e.target.checked;
+                              setIdentityVerified(selected);
+                              if (selected) {
+                                setName(matchedPatient.name);
+                                setAge(matchedPatient.age != null ? String(matchedPatient.age) : '');
+                                setGender(matchedPatient.gender || '');
+                              } else {
+                                setVisitType('first');
+                                setName('');
+                                setAge('');
+                                setGender('');
+                              }
+                            }}
                           />
-                          Link booking to portal account
+                          Identity verified. Link this booking.
                         </label>
                       </div>
                     </div>
@@ -720,9 +343,7 @@ export default function StaffBookPage() {
                 {lookupChecked && !matchedPatient && (
                   <div className="form-group full">
                     <div className="notice notice-info">
-                      No portal account found for this phone number. Booking will be saved as a{' '}
-                      <strong>{source === 'phone' ? 'phone' : 'reception'}</strong> reservation and
-                      linked automatically if the patient creates an account with this number later.
+                      No account matched this phone number. Continue with a guest booking.
                     </div>
                   </div>
                 )}
@@ -771,8 +392,12 @@ export default function StaffBookPage() {
                   </select>
                 </div>
 
-                <VisitField value={visitType} onChange={setVisitType} />
-                {selectedDoc && <BookingRules doctor={selectedDoc} visit={visitType} />}
+              </div>
+            </section>
+            <section>
+              <h2>Visit &amp; payment</h2>
+              <div className="form-grid two-col">
+                <VisitField value={visitType} onChange={setVisitType} previousVisitAllowed={identityVerified} />
 
                 <div className="form-group">
                   <label htmlFor="sb-payment">Payment method</label>
@@ -780,22 +405,24 @@ export default function StaffBookPage() {
                     id="sb-payment"
                     className="field-control"
                     value={paymentChoice}
-                    onChange={(e) => setPaymentChoice(e.target.value as 'cash' | 'later' | 'online')}
+                    onChange={(e) => setPaymentChoice(e.target.value as '' | 'cash' | 'later' | 'online')}
                   >
-                    {selectedDoc?.accepted_payment_methods.includes('cash') && (
+                    {!paymentChoice && <option value="">No available payment method</option>}
+                    {cashAllowed && (
                       <option value="later">Pay at reception later</option>
                     )}
-                    {selectedDoc?.accepted_payment_methods.includes('cash') && (
+                    {cashAllowed && (
                       <option value="cash">Collect at reception now</option>
                     )}
-                    {selectedDoc?.accepted_payment_methods.includes('online') && (
-                      <option value="online">Online payment</option>
+                    {onlineAllowed && (
+                      <option value="online">Patient pays online in the portal</option>
                     )}
                   </select>
+                  {!paymentChoice && <small>{gatewayEnabled ? 'Verify and link a patient account for online payment.' : 'Online payment is unavailable at this installation.'}</small>}
                 </div>
-
+                <BookingRules doctor={selectedDoc} visit={visitType} />
                 <div className="form-group full">
-                  <label htmlFor="sb-notes">Clinical / Desk Notes</label>
+                  <label htmlFor="sb-notes">Booking notes</label>
                   <textarea
                     id="sb-notes"
                     rows={3}
@@ -806,61 +433,15 @@ export default function StaffBookPage() {
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="panel" style={{ alignSelf: 'start' }}>
-              <div className="panel-header">
-                <div>
-                  <h2>Booking Summary</h2>
-                  <p>Live room, fee &amp; schedule verification</p>
-                </div>
-              </div>
-              <div style={{ padding: 20 }}>
-                <div className="summary-list">
-                  <div className="summary-row">
-                    <span>Specialist</span>
-                    <strong>{selectedDoc.name}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Department</span>
-                    <strong>{selectedDoc.department?.name || 'General Consultation'}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Room No</span>
-                    <strong>{selectedDoc.active_room || 'Unassigned'}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Date</span>
-                    <strong>{date ? formatLongDate(date) : '—'}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Visit Fee</span>
-                    <strong style={{ color: 'var(--forest)', fontSize: '1.15rem' }}>
-                      Tk. {estFee.toFixed(0)}
-                    </strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Confirmation</span>
-                    <strong>
-                      {paymentChoice === 'cash' ? 'Instant (Paid Cash)' : 'Pending Settlement'}
-                    </strong>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="button button-primary full"
-                  style={{ marginTop: 20, justifyContent: 'center' }}
-                  disabled={submitting || !slotId}
-                >
-                  <Icon id="ic-check" />{' '}
-                  {submitting ? 'Confirming Registration...' : 'Create Appointment'}
-                </button>
-              </div>
+            </section>
+            <div className="workflow-actions">
+              <button type="submit" className="button button-primary" disabled={submitting || lookingUp || slotsLoading || !slotId || !paymentChoice}>
+                {submitting ? 'Registering?' : paymentChoice === 'cash' ? 'Book & record cash' : 'Create appointment'}
+              </button>
             </div>
           </form>
         </>
       )}
-    </AppLayout>
+    </>
   );
 }

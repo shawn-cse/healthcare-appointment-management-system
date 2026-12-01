@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
-import { PublicLayout } from '../components/Layout.tsx';
 
 export default function NotFoundPage() {
   return (
-    <PublicLayout>
+    <>
       <div className="container" style={{ padding: '72px 16px' }}>
         <div className="panel empty-state" style={{ maxWidth: 560, margin: '0 auto', padding: 42 }}>
           <p className="eyebrow">404 NOT FOUND</p>
@@ -21,6 +20,6 @@ export default function NotFoundPage() {
           </div>
         </div>
       </div>
-    </PublicLayout>
+    </>
   );
 }

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { PublicLayout } from '../components/Layout.tsx';
 import type { Department } from '../types/index.ts';
 
 export default function HomePage() {
@@ -32,7 +31,7 @@ export default function HomePage() {
   }, [location.hash]);
 
   return (
-    <PublicLayout>
+    <>
       <section className="hero">
         <div className="container hero-layout">
           <div className="hero-copy">
@@ -141,6 +140,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-    </PublicLayout>
+    </>
   );
 }

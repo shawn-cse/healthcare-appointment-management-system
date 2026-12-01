@@ -1,7 +1,8 @@
+import type { DoctorProfile, Prisma, User } from '@prisma/client';
 import { fileURLToPath } from 'node:url';
 import { ensureDatabaseSchema, prisma } from '../config/db.js';
-import { materializeWeekly } from '../services/appointments.js';
-import { parseIsoDate, parseTimeStr } from '../utils/dateTime.js';
+import { calcHospitalCut, materializeWeekly, round2 } from '../services/appointments.js';
+import { addDaysDate, localStartUtc, localTodayDate, parseIsoDate, parseTimeStr } from '../utils/dateTime.js';
 import { hashPassword } from '../utils/password.js';
 
 export const DEPARTMENTS: Array<[string, string]> = [
@@ -208,12 +209,12 @@ const RECEPTIONISTS: Array<[string, string]> = [
   ['Sumaiya', 'Islam'],
 ];
 
-const PATIENTS: Array<[string, string]> = [
-  ['Amin', 'Hossain'],
-  ['Joya', 'Rahman'],
-  ['Rifat', 'Hasan'],
-  ['Mim', 'Akter'],
-  ['Arman', 'Kabir'],
+const PATIENTS = [
+  ['Amin', 'Hossain', 'male'],
+  ['Joya', 'Rahman', 'female'],
+  ['Rifat', 'Hasan', 'male'],
+  ['Mim', 'Akter', 'female'],
+  ['Arman', 'Kabir', 'male'],
 ];
 
 export function slugify(text: string): string {
@@ -259,16 +260,102 @@ export function computeDoctorFees(group: number, j: number, desig: string, exp: 
   return { initFee, folFee, folDays, repFee, maxCap };
 }
 
+async function seedDemoActivity(
+  db: Prisma.TransactionClient, doctor: DoctorProfile, admin: User, receptionist: User, [patient, otherPatient]: User[]
+) {
+  const today = localTodayDate();
+  const startTime = parseTimeStr('09:00')!;
+  const endTime = parseTimeStr('12:00')!;
+  const at = (days: number) => localStartUtc(addDaysDate(today, days), startTime);
+  const future = await db.appointmentSlot.findFirstOrThrow({
+    where: { doctorId: doctor.id, date: { gt: today }, isOpen: true },
+    orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+  });
+  const fee = Number(doctor.initialFee);
+  const hospitalCut = calcHospitalCut(doctor, fee);
+  const shared = {
+    fee, hospitalCut, doctorCut: round2(fee - hospitalCut), source: 'desk',
+    createdById: receptionist.id, acceptedPaymentMethods: doctor.acceptedPaymentMethods,
+    commissionMode: doctor.hospitalShareMode, commissionValue: doctor.hospitalShareValue,
+  };
+  const visits = [
+    { reference: 'GH0101', patient, day: -8, status: 'completed', paymentStatus: 'paid' },
+    { reference: 'GH0102', patient: otherPatient, day: -4, status: 'cancelled', paymentStatus: 'paid' },
+    { reference: 'GH0103', patient: otherPatient, day: -2, status: 'cancelled', paymentStatus: 'refunded' },
+    { reference: 'GH0104', patient, day: 1, status: 'confirmed', paymentStatus: 'unpaid' },
+  ];
+  const bookings = [];
+  for (const visit of visits) {
+    const slot = visit.day > 0 ? future : await db.appointmentSlot.create({ data: {
+      doctorId: doctor.id, date: addDaysDate(today, visit.day), startTime, endTime, isOpen: false,
+    } });
+    const cancelled = visit.status === 'cancelled';
+    const createdAt = visit.day > 0 ? new Date() : at(visit.day - 1);
+    const booking = await db.appointment.create({ data: {
+      ...shared, reference: visit.reference, slotId: slot.id, patientId: visit.patient.id,
+      guestName: `${visit.patient.firstName} ${visit.patient.lastName}`, guestPhone: visit.patient.phone || '',
+      status: visit.status, paymentStatus: visit.paymentStatus, createdAt,
+      ...(cancelled ? { cancelledById: doctor.userId, cancellationReason: 'Consultation session was cancelled.' } : {}),
+    } });
+    bookings.push(booking);
+    if (visit.paymentStatus !== 'unpaid') {
+      await db.paymentTransaction.create({ data: {
+        appointmentId: booking.id, kind: 'charge', method: 'cash', status: 'verified', amount: fee,
+        processedAt: createdAt, createdAt, handledById: receptionist.id,
+      } });
+    }
+    if (cancelled) {
+      const completed = visit.paymentStatus === 'refunded';
+      await db.refundRequest.create({ data: {
+        appointmentId: booking.id, amount: fee, mode: 'cash', status: completed ? 'completed' : 'pending',
+        requestedById: doctor.userId, reason: booking.cancellationReason, createdAt: at(visit.day),
+        ...(completed ? { reviewedById: admin.id, reviewedAt: at(visit.day), completedAt: at(visit.day) } : {}),
+      } });
+      if (completed) await db.paymentTransaction.create({ data: {
+        appointmentId: booking.id, kind: 'refund', method: 'cash', status: 'refunded', amount: fee,
+        processedAt: at(visit.day), createdAt: at(visit.day), handledById: receptionist.id,
+      } });
+    }
+  }
+
+  await db.complaint.createMany({ data: [
+    { ticketCode: 'HN0101', patientId: patient.id, appointmentId: bookings[0].id, category: 'hospital',
+      subject: 'Waiting room directions', message: 'Please clarify where patients should wait after check-in.', createdAt: at(-3), updatedAt: at(-3) },
+    { ticketCode: 'HN0102', patientId: receptionist.id, recipientId: admin.id, category: 'assistance',
+      subject: 'Front desk handover', message: 'Please confirm which counter handles evening collections.', status: 'reviewing',
+      createdAt: at(-2), updatedAt: at(-2) },
+  ] });
+  await db.auditEvent.createMany({ data: [
+    { actorId: receptionist.id, action: 'appointment.created', target: bookings[0].reference, detail: 'Registered at reception', createdAt: bookings[0].createdAt },
+    { actorId: receptionist.id, action: 'payment.cash_verified', target: bookings[0].reference, detail: `${fee} BDT`, createdAt: bookings[0].createdAt },
+    { actorId: doctor.userId, action: 'appointment.completed', target: bookings[0].reference, createdAt: at(-8) },
+    { actorId: patient.id, action: 'complaint.submitted', target: 'HN0101', detail: 'Waiting room directions', createdAt: at(-3) },
+    { actorId: receptionist.id, action: 'refund.cash_disbursed', target: bookings[2].reference, detail: `${fee} BDT`, createdAt: at(-2) },
+    { actorId: receptionist.id, action: 'appointment.created', target: bookings[3].reference, detail: 'Registered at reception', createdAt: bookings[3].createdAt },
+  ] });
+}
+
 export async function seedDatabase(): Promise<void> {
+  if (await prisma.doctorProfile.count()) {
+    await prisma.hospitalPolicy.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
+    return;
+  }
+  const starterPassword = process.env.SEED_STARTER_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'abc123' : '');
+  if (!starterPassword) throw new Error('Set SEED_STARTER_PASSWORD for the starter dataset.');
+  const passwordHash = await hashPassword(starterPassword);
+  await prisma.$transaction((db) => seedStarterData(db, passwordHash), { timeout: 60_000 });
+}
+
+async function seedStarterData(db: Prisma.TransactionClient, defaultPasswordHash: string): Promise<void> {
   // Always ensure HospitalPolicy id=1 exists
-  await prisma.hospitalPolicy.upsert({
+  await db.hospitalPolicy.upsert({
     where: { id: 1 },
     update: {},
     create: { id: 1 },
   });
 
   // If doctors already exist (e.g. existing live database), do not overwrite existing live records!
-  const existingDoctorCount = await prisma.doctorProfile.count();
+  const existingDoctorCount = await db.doctorProfile.count();
   if (existingDoctorCount > 0) {
     console.log(
       `[seed] Existing database detected (${existingDoctorCount} doctors); skipping starter overwrite.`
@@ -276,14 +363,10 @@ export async function seedDatabase(): Promise<void> {
     return;
   }
 
-  const starterPassword = process.env.SEED_STARTER_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'abc123' : '');
-  if (!starterPassword) throw new Error('Set SEED_STARTER_PASSWORD for the starter dataset.');
-  const defaultPasswordHash = await hashPassword(starterPassword);
-
   // Admin
-  const existingAdmin = await prisma.user.findUnique({ where: { username: 'admin' } });
+  const existingAdmin = await db.user.findUnique({ where: { username: 'admin' } });
   if (!existingAdmin) {
-    await prisma.user.create({
+    await db.user.create({
       data: {
         username: 'admin',
         firstName: 'Hospital',
@@ -298,13 +381,15 @@ export async function seedDatabase(): Promise<void> {
     });
   }
 
+  const admin = await db.user.findUniqueOrThrow({ where: { username: 'admin' } });
+
   // Departments
   const departments = [];
   for (const [name, description] of DEPARTMENTS) {
     const slug = slugify(name);
-    let dep = await prisma.department.findUnique({ where: { slug } });
+    let dep = await db.department.findUnique({ where: { slug } });
     if (!dep) {
-      dep = await prisma.department.create({
+      dep = await db.department.create({
         data: { name, slug, description, icon: 'heart-pulse', isActive: true },
       });
     }
@@ -316,9 +401,9 @@ export async function seedDatabase(): Promise<void> {
   for (let i = 0; i < RECEPTIONISTS.length; i++) {
     const [first, last] = RECEPTIONISTS[i];
     const username = first.toLowerCase();
-    let u = await prisma.user.findUnique({ where: { username } });
+    let u = await db.user.findUnique({ where: { username } });
     if (!u) {
-      u = await prisma.user.create({
+      u = await db.user.create({
         data: {
           username,
           firstName: first,
@@ -336,20 +421,21 @@ export async function seedDatabase(): Promise<void> {
 
   // Patients
   for (let i = 0; i < PATIENTS.length; i++) {
-    const [first, last] = PATIENTS[i];
+    const [first, last, gender] = PATIENTS[i];
     const phone = `01600005${String(i + 1).padStart(3, '0')}`;
     const username = `patient${i + 1}`;
     const email = `patient.${first.toLowerCase()}${i + 1}@gmail.com`;
-    const existing = await prisma.user.findFirst({ where: { role: 'patient', phone } });
+    const existing = await db.user.findFirst({ where: { role: 'patient', phone } });
     if (!existing) {
-      const byUser = await prisma.user.findUnique({ where: { username } });
+      const byUser = await db.user.findUnique({ where: { username } });
       if (!byUser) {
-        await prisma.user.create({
+        await db.user.create({
           data: {
             username,
             firstName: first,
             lastName: last,
             role: 'patient',
+            gender,
             phone,
             email,
             dob: parseIsoDate(`${1995 + i}-06-10`),
@@ -363,11 +449,11 @@ export async function seedDatabase(): Promise<void> {
   // Chambers (unique roomNumber)
   const chambers = [];
   for (const [bld, rm, desc] of CHAMBER_SPECS) {
-    let ch = await prisma.chamber.findFirst({
+    let ch = await db.chamber.findFirst({
       where: { roomNumber: rm },
     });
     if (!ch) {
-      ch = await prisma.chamber.create({
+      ch = await db.chamber.create({
         data: {
           building: bld,
           roomNumber: rm,
@@ -398,6 +484,7 @@ export async function seedDatabase(): Promise<void> {
   }
 
   let slotCursor = 0;
+  let demoDoctor: DoctorProfile | undefined;
   // 75 Department Doctors (5 per department: 3 male, 2 female)
   for (let group = 0; group < departments.length; group++) {
     const dep = departments[group];
@@ -414,9 +501,9 @@ export async function seedDatabase(): Promise<void> {
           : `${first}.${last}`.toLowerCase().replace(/\s+/g, '.');
       const phone = `018${String(group).padStart(2, '0')}${String(j + 1).padStart(6, '0')}`;
 
-      let u = await prisma.user.findUnique({ where: { username } });
+      let u = await db.user.findUnique({ where: { username } });
       if (!u) {
-        u = await prisma.user.create({
+        u = await db.user.create({
           data: {
             username,
             firstName: first,
@@ -444,7 +531,7 @@ export async function seedDatabase(): Promise<void> {
         ? { chamber: chambers[room102Idx], sched: SCHEDULE_PATTERNS[2] }
         : freeAssignments[slotCursor++];
 
-      const doc = await prisma.doctorProfile.create({
+      const doc = await db.doctorProfile.create({
         data: {
           userId: u.id,
           departmentId: dep.id,
@@ -468,13 +555,13 @@ export async function seedDatabase(): Promise<void> {
       });
 
       for (const r of receps) {
-        await prisma.doctorReceptionist.create({
+        await db.doctorReceptionist.create({
           data: { doctorProfileId: doc.id, userId: r.id },
         });
       }
 
       for (const w of assigned.sched.days) {
-        await prisma.weeklyAvailability.create({
+        await db.weeklyAvailability.create({
           data: {
             doctorId: doc.id,
             weekday: w,
@@ -487,7 +574,8 @@ export async function seedDatabase(): Promise<void> {
         });
       }
 
-      await materializeWeekly(doc, 60);
+      if (username === 'karim') demoDoctor = doc;
+      await materializeWeekly(doc, 60, db);
     }
   }
 
@@ -495,7 +583,7 @@ export async function seedDatabase(): Promise<void> {
   const gynaeDep =
     departments.find((d) => d.slug.includes('gynecology') || d.slug.includes('gynae')) ||
     departments[6];
-  const shamimaUser = await prisma.user.create({
+  const shamimaUser = await db.user.create({
     data: {
       username: 'shamima.sultana',
       firstName: 'Chowdhury Shamima',
@@ -508,7 +596,7 @@ export async function seedDatabase(): Promise<void> {
     },
   });
   const room707 = chambers[room707Idx] || chambers[chambers.length - 1];
-  const shamimaProf = await prisma.doctorProfile.create({
+  const shamimaProf = await db.doctorProfile.create({
     data: {
       userId: shamimaUser.id,
       departmentId: gynaeDep.id,
@@ -535,13 +623,13 @@ export async function seedDatabase(): Promise<void> {
   });
 
   for (const r of receps) {
-    await prisma.doctorReceptionist.create({
+    await db.doctorReceptionist.create({
       data: { doctorProfileId: shamimaProf.id, userId: r.id },
     });
   }
 
   for (const wd of [0, 2]) {
-    await prisma.weeklyAvailability.create({
+    await db.weeklyAvailability.create({
       data: {
         doctorId: shamimaProf.id,
         weekday: wd,
@@ -553,7 +641,11 @@ export async function seedDatabase(): Promise<void> {
       },
     });
   }
-  await materializeWeekly(shamimaProf, 60);
+  await materializeWeekly(shamimaProf, 60, db);
+  if (demoDoctor) {
+    const patients = await db.user.findMany({ where: { username: { in: ['patient1', 'patient2'] } }, orderBy: { username: 'asc' } });
+    if (patients.length === 2) await seedDemoActivity(db, demoDoctor, admin, receps[0], patients);
+  }
 
   console.log(
     `[seed] Green Hospital directory ready: ${departments.length} departments, 76 doctors, 5 receptionists, 5 patients, ${chambers.length} chambers.`
@@ -562,7 +654,9 @@ export async function seedDatabase(): Promise<void> {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   ensureDatabaseSchema()
-    .then(() => seedDatabase())
+    .then(() => {
+      if (!process.argv.includes('--if-enabled') || process.env.SEED_STARTER_ACCOUNTS === '1') return seedDatabase();
+    })
     .then(async () => {
       await prisma.$disconnect();
     })

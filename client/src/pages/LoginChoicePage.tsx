@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icons.tsx';
-import { PublicLayout } from '../components/Layout.tsx';
 
 export default function LoginChoicePage() {
   return (
-    <PublicLayout>
+    <>
       <section className="auth-background">
         <div className="container">
           <div className="auth-heading">
@@ -53,6 +52,6 @@ export default function LoginChoicePage() {
           </p>
         </div>
       </section>
-    </PublicLayout>
+    </>
   );
 }

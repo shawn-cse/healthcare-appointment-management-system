@@ -2,13 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
-import { AppLayout, PublicLayout } from '../components/Layout.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
-import { useAuth } from '../context/AuthContext.tsx';
 import type { Department, Doctor } from '../types/index.ts';
 
 export default function DoctorsPage() {
-  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -124,10 +121,8 @@ export default function DoctorsPage() {
     setGenderFemale(false);
   };
 
-  const Wrapper = user ? AppLayout : PublicLayout;
-
   return (
-    <Wrapper>
+    <>
       <div className="doctor-directory-container container">
         <div className="directory-header-bar">
           <div>
@@ -470,6 +465,6 @@ export default function DoctorsPage() {
           </main>
         </div>
       </div>
-    </Wrapper>
+    </>
   );
 }

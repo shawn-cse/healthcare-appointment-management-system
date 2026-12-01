@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { ManagementTable } from '../components/ManagementTable.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, StatusPill, formatDateTime } from '../components/UI.tsx';
 import { AttachmentLink } from '../components/AttachmentLink.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -33,15 +32,23 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
 
   const [data, setData] = useState<QueueResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController>(null);
 
   // Read & Update modal state
   const [activeTicket, setActiveTicket] = useState<Complaint | null>(null);
   const [editStatus, setEditStatus] = useState<Complaint['status']>('reviewing');
   const [editResponse, setEditResponse] = useState('');
+  const [assignedTo, setAssignedTo] = useState('');
+  const [recipients, setRecipients] = useState<Array<{ id: number; name: string; role: string }>>([]);
   const [adminFile, setAdminFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadQueue = useCallback(() => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
     setLoading(true);
     const params = new URLSearchParams();
     params.set('mode', 'queue');
@@ -49,16 +56,17 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
     if (status) params.set('status', status);
 
     api
-      .get<QueueResponse>(`/complaints?${params.toString()}`)
+      .get<QueueResponse>(`/complaints?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         setData(res.data);
       })
-      .catch((err) => showToast(getApiErrorMessage(err, 'Could not load complaint queue.'), 'error'))
-      .finally(() => setLoading(false));
-  }, [userType, status, showToast]);
+      .catch((err) => { if (!controller.signal.aborted) setError(getApiErrorMessage(err, 'Could not load the queue.')); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+  }, [userType, status]);
 
   useEffect(() => {
     loadQueue();
+    return () => request.current?.abort();
   }, [loadQueue]);
 
   const setParam = (updates: Record<string, string | null>) => {
@@ -72,14 +80,22 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
 
   const openModal = (c: Complaint) => {
     setActiveTicket(c);
-    setEditStatus(
-      c.status === 'submitted' || c.status === 'reviewing' || c.status === 'resolved'
-        ? c.status
-        : 'reviewing'
-    );
+    setEditStatus(c.status);
     setEditResponse('');
     setAdminFile(null);
+    setAssignedTo(c.recipient_id?.toString() || '');
   };
+
+  useEffect(() => {
+    setRecipients([]);
+    if (user?.role !== 'admin' || !activeTicket?.appointment) return;
+    const controller = new AbortController();
+    api.get<{ recipients: typeof recipients }>('/complaints/recipients', {
+      params: { ticket: activeTicket.id }, signal: controller.signal,
+    }).then(({ data }) => setRecipients(data.recipients))
+      .catch((err) => { if (!controller.signal.aborted) showToast(getApiErrorMessage(err, 'Could not load assignees.'), 'error'); });
+    return () => controller.abort();
+  }, [activeTicket, user?.role, showToast]);
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +103,8 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
     setSaving(true);
     try {
       const formData = new FormData();
-      formData.append('status', editStatus);
+      if (editStatus !== activeTicket.status) formData.append('status', editStatus);
+      if (assignedTo !== (activeTicket.recipient_id?.toString() || '')) formData.append('recipient_id', assignedTo);
       formData.append('response', editResponse);
       if (adminFile) {
         formData.append('admin_attachment', adminFile);
@@ -103,26 +120,19 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
     }
   };
 
-  const counts = data?.counts || {
-    all: 0,
-    submitted: 0,
-    reviewing: 0,
-    resolved: 0,
-    patient: 0,
-    doctor: 0,
-    staff: 0,
-  };
+  const counts = data?.counts;
   const complaints = data?.complaints || [];
+  const financial = ['refund_request', 'payment_issue', 'billing', 'adjust_visit'].includes(activeTicket?.category || '');
+  const requiresDecision = ['reschedule', 'adjust_visit', 'cancel_appointment', 'refund_request'].includes(activeTicket?.category || '');
+  const canDecide = user?.role === 'admin' && (requiresDecision || editStatus === 'approved' || editStatus === 'rejected');
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">SERVICE QUALITY &amp; RESOLUTION QUEUE</p>
-          <h1>{support ? 'Support Management' : 'Complaint Management'}</h1>
+          <h1>{user?.role === 'admin' ? 'Complaints & support' : 'Assigned patient requests'}</h1>
           <p>
-            Review incoming complaints, inspect patient evidence, and issue audited hospital
-            resolutions.
+            {support ? 'Review requests from doctors and reception staff.' : 'Review patient requests and send a response.'}
           </p>
         </div>
       </div>
@@ -131,43 +141,20 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
         <NavLink to="/service/complaints" className={({ isActive }) => `filter-tab ${isActive ? 'active' : ''}`}>Patient complaints</NavLink>
         <NavLink to="/service/support" className={({ isActive }) => `filter-tab ${isActive ? 'active' : ''}`}>Doctor and reception support</NavLink>
       </nav>}
-      <div className="metric-grid" style={{ marginBottom: 18 }}>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Total Tickets</span>
-          </div>
-          <strong>{counts.all}</strong>
-          <small>In selected scope</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Generated / Submitted</span>
-          </div>
-          <strong>{counts.submitted}</strong>
-          <small>Awaiting review</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Under Review</span>
-          </div>
-          <strong>{counts.reviewing}</strong>
-          <small>Active inquiry</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Issue Solved</span>
-          </div>
-          <strong>{counts.resolved}</strong>
-          <small>Closed &amp; resolved</small>
-        </div>
-      </div>
+      {counts && <div className="metric-grid three-metrics">
+        {([['New', counts.submitted], ['In review', counts.reviewing], ['Resolved', counts.resolved]] as const).map(([label, count]) =>
+          <div className="metric-card" key={label}><span>{label}</span><strong>{count}</strong></div>)}
+      </div>}
+      {error && <p className="form-errors" role="alert">{error}</p>}
+      <p className="workspace-refresh" role="status">{loading && data ? 'Updating requests?' : ''}</p>
 
-      {loading ? <LoadingScreen /> : <ManagementTable rows={complaints} rowKey={(ticket) => ticket.id} dateColumn={5}
+      {loading && !data ? <LoadingScreen /> : <ManagementTable rows={complaints} rowKey={(ticket) => ticket.id} dateColumn={5}
         filters={<select className="field-control" aria-label="Request status" value={status} onChange={(e) => setParam({ status: e.target.value || null })}>
-          <option value="">All statuses</option><option value="submitted">Generated</option><option value="reviewing">Under Review</option><option value="resolved">Resolved</option>
+          <option value="">All statuses</option><option value="submitted">New</option><option value="reviewing">In review</option><option value="resolved">Resolved</option>
+          <option value="approved">Approved</option><option value="rejected">Rejected</option>
         </select>} columns={[
-          { heading: 'Complaint ID', value: (ticket) => ticket.display_code, cell: (ticket) => <button type="button" className="text-link" onClick={() => openModal(ticket)}>{ticket.display_code}</button> },
-          { heading: 'Appointment ID', value: (ticket) => ticket.appointment?.reference || '' },
+          { heading: 'Request', value: (ticket) => ticket.display_code, cell: (ticket) => <button type="button" className="text-link" onClick={() => openModal(ticket)}>{ticket.display_code}</button> },
+          { heading: 'Appointment', value: (ticket) => ticket.appointment?.reference || '' },
           { heading: support ? 'Sender' : 'Patient', value: (ticket) => `${ticket.patient.name} ${ticket.patient.phone}`, cell: (ticket) => ticket.patient.name },
           { heading: 'Category', value: (ticket) => `${ticket.category_display} ${ticket.subject}`, cell: (ticket) => <>{ticket.category_display}<br /><small>{ticket.subject}</small></> },
           { heading: 'Status', value: (ticket) => ticket.status_display, cell: (ticket) => <StatusPill status={ticket.status} label={ticket.status_display} /> },
@@ -233,7 +220,7 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
 
             <form onSubmit={handleUpdate} className="form-grid">
               <div className="form-group">
-                <label htmlFor="cq-status">Resolution Status</label>
+                <label htmlFor="cq-status">Status</label>
                 <select
                   id="cq-status"
                   className="field-control"
@@ -242,14 +229,25 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
                     setEditStatus(e.target.value as Complaint['status'])
                   }
                 >
-                  <option value="submitted">Generated</option>
-                  <option value="reviewing">Under Review</option>
-                  <option value="resolved">Resolved</option>
+                  <option value="submitted">New</option>
+                  <option value="reviewing">In review</option>
+                  {(!financial || user?.role === 'admin') && <option value="resolved">Resolved</option>}
+                  {canDecide && <><option value="approved">Approved</option><option value="rejected">Rejected</option></>}
+                  {!canDecide && (editStatus === 'approved' || editStatus === 'rejected' || (financial && editStatus === 'resolved')) &&
+                    <option value={editStatus} disabled>{activeTicket.status_display}</option>}
                 </select>
               </div>
 
+              {user?.role === 'admin' && activeTicket.appointment && <label className="form-group">Assignee
+                <select className="field-control" value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)}>
+                  <option value="">Hospital administration</option>
+                  {assignedTo && !recipients.some((person) => String(person.id) === assignedTo) &&
+                    <option value={assignedTo}>Current assignee</option>}
+                  {recipients.map((person) => <option key={person.id} value={person.id}>{person.name} ({person.role})</option>)}
+                </select>
+              </label>}
               <div className="form-group">
-                <label htmlFor="cq-file">Attach Official Response Document</label>
+                <label htmlFor="cq-file">Attach a document</label>
                 <input
                   id="cq-file"
                   type="file"
@@ -260,7 +258,7 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
               </div>
 
               <div className="form-group full">
-                <label htmlFor="cq-resp">Official Resolution Note</label>
+                <label htmlFor="cq-resp">Reply to sender</label>
                 <textarea
                   id="cq-resp"
                   rows={4}
@@ -280,7 +278,7 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
                   Cancel
                 </button>
                 <button type="submit" className="button button-primary" disabled={saving}>
-                  {saving ? 'Updating...' : 'Save Resolution'}
+                  {saving ? 'Updating...' : 'Save update'}
                 </button>
               </div>
             </form>
@@ -288,6 +286,6 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
         </div>,
         document.body
       )}
-    </AppLayout>
+    </>
   );
 }

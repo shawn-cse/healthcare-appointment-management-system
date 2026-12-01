@@ -15,7 +15,7 @@ import {
   recordCashPayment,
 } from '../src/services/appointments.js';
 import { approveRefund, finalizeCashRefund } from '../src/services/refunds.js';
-import { addDaysDate, dateToIso, localTodayDate, parseIsoDate, parseTimeStr } from '../src/utils/dateTime.js';
+import { addDaysDate, dateToIso, localStartUtc, localTodayDate, parseIsoDate, parseTimeStr } from '../src/utils/dateTime.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
 
 function makeDjangoPbkdf2Hash(password: string): string {
@@ -793,7 +793,22 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     const week = await request(app).post(`/api/catalog/schedules/weekly/${doctorId}`).set('Authorization', `Bearer ${doctorToken}`).send({ weekday: 5, start_time: '09:00', end_time: '10:00' }).expect(201);
     await request(app).post(`/api/catalog/schedules/weekly/${doctorId}`).set('Authorization', `Bearer ${doctorToken}`).send({ weekday: 5, start_time: '09:30', end_time: '10:30' }).expect(409);
     const slot = await prisma.appointmentSlot.findFirstOrThrow({ where: { doctorId: docProfile.id, templateId: BigInt(week.body.weekly.id), date: { gte: addDaysDate(localTodayDate(), 1), lte: addDaysDate(localTodayDate(), 14) } } });
-    const booked = await request(app).post('/api/appointments').set('Authorization', `Bearer ${patientToken}`).send({ slot_id: Number(slot.id), visit_type: 'first', payment_method: 'cash' }).expect(201);
+    const rules = `/api/staff/doctor/${doctorId}/rules`;
+    const slotDetail = `/api/catalog/slots/${slot.id}`;
+    await request(app).put(rules).set('Authorization', `Bearer ${otherDoctorToken}`).send({ is_available: false }).expect(403);
+    await request(app).put(rules).set('Authorization', `Bearer ${doctorToken}`).send({ is_available: false }).expect(200);
+    await request(app).get(slotDetail).set('Authorization', `Bearer ${patientToken}`).expect(404);
+    await request(app).put(rules).set('Authorization', `Bearer ${doctorToken}`).send({ is_available: true, initial_fee: 1450, accepted_payment_methods: ['online'] }).expect(200);
+    const preview = await request(app).get(slotDetail).set('Authorization', `Bearer ${patientToken}`).expect(200);
+    expect(preview.body.eligible_visit_types).toEqual(['first']);
+    const makeBooking = () => request(app).post('/api/appointments').set('Authorization', `Bearer ${patientToken}`)
+      .send({ slot_id: Number(slot.id), visit_type: 'first', payment_method: 'cash' });
+    await makeBooking().expect(400);
+    await request(app).put(rules).set('Authorization', `Bearer ${doctorToken}`).send({ accepted_payment_methods: ['cash'] }).expect(200);
+    const booked = await makeBooking().expect(201);
+    expect(booked.body.appointment.fee).toBe(1450);
+    expect(booked.body.appointment.status).toBe('pending');
+    expect(booked.body.appointment.payment_due_at).toBe(new Date(+localStartUtc(slot.date, slot.startTime) - 4 * 3600_000).toISOString());
     await request(app).put(`/api/catalog/schedules/weekly/${doctorId}/${week.body.weekly.id}`).set('Authorization', `Bearer ${doctorToken}`).send({ weekday: 5, start_time: '10:30', end_time: '11:30' }).expect(200);
     const detail = await request(app).get(`/api/appointments/${booked.body.appointment.id}`).set('Authorization', `Bearer ${patientToken}`).expect(200);
     expect(detail.body.appointment.slot.start_time).toBe('09:00');

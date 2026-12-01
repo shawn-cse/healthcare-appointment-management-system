@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { AttachmentLink } from '../components/AttachmentLink.tsx';
 import { PageSizeControl, SortableColumn } from '../components/ManagementTable.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, StatusPill, formatDateTime } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -35,6 +34,8 @@ export default function RefundsPage() {
   const [searchInput, setSearchInput] = useState(q);
   const [data, setData] = useState<RefundsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const request = useRef<AbortController>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   // Reject note modal
@@ -42,7 +43,11 @@ export default function RefundsPage() {
   const [rejectNote, setRejectNote] = useState('');
 
   const loadRefunds = useCallback(() => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
+    setLoadError('');
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     if (q) params.set('q', q);
@@ -51,16 +56,17 @@ export default function RefundsPage() {
     params.set('limit', String(size));
 
     api
-      .get<RefundsResponse>(`/refunds?${params.toString()}`)
+      .get<RefundsResponse>(`/refunds?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         setData(res.data);
       })
-      .catch((err) => showToast(getApiErrorMessage(err, 'Failed to load refunds.'), 'error'))
-      .finally(() => setLoading(false));
-  }, [status, q, sort, page, size, showToast]);
+      .catch((err) => { if (!controller.signal.aborted) setLoadError(getApiErrorMessage(err, 'Failed to load refunds.')); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+  }, [status, q, sort, page, size]);
 
   useEffect(() => {
     loadRefunds();
+    return () => request.current?.abort();
   }, [loadRefunds]);
 
   const setParam = (updates: Record<string, string | null>) => {
@@ -79,8 +85,10 @@ export default function RefundsPage() {
       const res = await api.post<{ message: string }>(`/refunds/${id}/${endpoint}`, body);
       showToast(res.data.message, 'success');
       loadRefunds();
+      return true;
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Refund action failed.'), 'error');
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -89,6 +97,8 @@ export default function RefundsPage() {
   const [review, setReview] = useState<ReviewRefund | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [reviewDocument, setReviewDocument] = useState<File | null>(null);
+
+  useEffect(() => { setSearchInput(q); }, [q]);
 
   useEffect(() => {
     if (q === searchInput.trim()) return;
@@ -121,22 +131,21 @@ export default function RefundsPage() {
   const handleRejectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rejectTarget) return;
-    await runAction(rejectTarget.id, 'reject', { note: rejectNote.trim() });
-    setRejectTarget(null);
-    setRejectNote('');
+    if (await runAction(rejectTarget.id, 'reject', { note: rejectNote.trim() })) {
+      setRejectTarget(null);
+      setRejectNote('');
+    }
   };
 
   const refunds = data?.refunds || [];
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">FINANCE &amp; SETTLEMENT DESK</p>
-          <h1>Refund Management</h1>
+          <h1>Refunds</h1>
           <p>
-            Review cancellation refund queues, authorize payouts, record cash disbursements, and
-            submit gateway refunds.
+            {isAdmin ? 'Review requests and approve or reject refunds.' : 'Record approved cash payouts and check refund progress.'}
           </p>
         </div>
       </div>
@@ -156,7 +165,9 @@ export default function RefundsPage() {
       </div>
 
       <div className="panel">
-        {loading ? (
+        {loadError && <p className="form-errors padded-panel" role="alert">{loadError}</p>}
+        <p className="management-table-tools workspace-refresh" role="status">{loading && data ? 'Updating refunds?' : ''}</p>
+        {loading && !data ? (
           <LoadingScreen />
         ) : refunds.length === 0 ? (
           <div className="empty-state" style={{ padding: 48 }}>
@@ -371,8 +382,7 @@ export default function RefundsPage() {
       )}
       {cashRefund && <div className="modal-backdrop is-open"><form className="panel padded-panel form-grid" onSubmit={async (event) => {
         event.preventDefault();
-        await runAction(cashRefund.id, 'cash', { transaction_reference: transactionReference });
-        setCashRefund(null);
+        if (await runAction(cashRefund.id, 'cash', { transaction_reference: transactionReference })) setCashRefund(null);
       }}>
         <h2>Record cash refund</h2>
         <label className="form-group">Transaction reference
@@ -393,6 +403,6 @@ export default function RefundsPage() {
           </div>
         </form>
       </div>}
-    </AppLayout>
+    </>
   );
 }

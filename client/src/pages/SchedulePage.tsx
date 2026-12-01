@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
-import { AppLayout } from '../components/Layout.tsx';
 import { ManagementTable } from '../components/ManagementTable.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -34,7 +33,7 @@ export default function SchedulePage() {
     catch (err) { showToast(getApiErrorMessage(err, 'Could not remove the consultation period.'), 'error'); }
   }
 
-  return <AppLayout>
+  return <>
     <div className="page-heading"><h1>Schedule Management</h1>
       {schedule?.can_edit && schedule.doctor && <Link to={`/schedules/weekly/${schedule.doctor.id}`} className="button button-primary">Add consultation period</Link>}
     </div>
@@ -50,5 +49,5 @@ export default function SchedulePage() {
             <div className="consultation-times"><Link className="button button-small button-outline" to={`/schedules/weekly/${schedule.doctor!.id}/${p.id}`}>Edit</Link>
               <button type="button" className="button button-small button-outline" onClick={() => void remove(p)}>Remove</button></div> }] : []),
         ]} />}
-  </AppLayout>;
+  </>;
 }

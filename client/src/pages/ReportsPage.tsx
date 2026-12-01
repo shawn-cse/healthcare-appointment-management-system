@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
-import { AppLayout } from '../components/Layout.tsx';
 import { ManagementTable } from '../components/ManagementTable.tsx';
-import { LoadingScreen, StatusPill, formatDateTime, formatDisplayDate } from '../components/UI.tsx';
+import { LoadingScreen, StatusPill, formatDateTime, formatDisplayDate, hospitalDate } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Appointment, Doctor } from '../types/index.ts';
 
-const views = [['appointments', 'Appointment Report'], ['by-doctor', 'Doctor-wise Appointment Report'],
-  ['collections', 'Payment Collection Report'], ['refunds', 'Refund Report'], ['revenue', 'Hospital Revenue Report'],
-  ['earnings', 'Doctor Earnings Report'], ['commission', 'Doctor-wise Commission Report']] as const;
+const views = [['appointments', 'Appointments'], ['by-doctor', 'Volume by doctor'],
+  ['transactions', 'Collections & refunds'], ['shares', 'Revenue by doctor']] as const;
 type DoctorTotals = { id: number; doctor: string; department: string; appointments: number; gross: number; refunds: number; hospital: number; earnings: number };
 const money = (value: number) => 'BDT ' + value.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 type Transaction = { id: number; appointment_id: number; reference: string; kind: string; doctor_id: number; doctor: string; department: string; method_display: string; processed_at: string; amount: number; hospital: number; doctor_earnings: number };
@@ -18,29 +16,39 @@ type ReportsData = {
   appointments: Appointment[]; transactions: Transaction[]; doctors: Doctor[]; from_date: string; to_date: string;
 };
 
-function localDate(date: Date) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  return ['year', 'month', 'day'].map((part) => parts.find((item) => item.type === part)?.value).join('-');
-}
-
 export default function ReportsPage() {
   const { showToast } = useToast();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<ReportsData>();
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
-  const view = params.get('view') || 'appointments';
-  const query = params.toString();
+  const requestedView = params.get('view');
+  const view = requestedView === 'collections' || requestedView === 'refunds' ? 'transactions'
+    : requestedView && ['revenue', 'earnings', 'commission'].includes(requestedView) ? 'shares'
+    : views.find(([key]) => key === requestedView)?.[0] ?? 'appointments';
+  const transactionKind = params.get('kind') ?? (requestedView === 'collections' ? 'charge' : requestedView === 'refunds' ? 'refund' : '');
+  const filters = new URLSearchParams(params);
+  filters.delete('view');
+  filters.delete('kind');
+  const query = filters.toString();
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    let active = true;
-    api.get<ReportsData>(`/reports?${query}`).then(({ data }) => { if (active) { setError(''); setData(data); } })
-      .catch((err) => { if (active) setError(getApiErrorMessage(err, 'Unable to load reports.')); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    setError('');
+    setLoading(true);
+    api.get<ReportsData>(`/reports?${query}`, { signal: controller.signal })
+      .then(({ data }) => setData(data))
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(getApiErrorMessage(err, 'Unable to load reports.'));
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [query]);
 
   function filter(key: string, value: string) {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
+      if (key === 'view') next.delete('kind');
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
@@ -51,8 +59,8 @@ export default function ReportsPage() {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       const now = new Date();
-      next.set('from', localDate(new Date(+now - (Number(value) - 1) * 86400_000)));
-      next.set('to', localDate(now));
+      next.set('from', hospitalDate(new Date(+now - (Number(value) - 1) * 86400_000)));
+      next.set('to', hospitalDate(now));
       return next;
     });
   }
@@ -67,10 +75,11 @@ export default function ReportsPage() {
     finally { setExporting(false); }
   }
 
-  const summary = data ? [
-    ['Gross Collections', data.report.collected], ['Completed Refunds', data.report.refunded],
-    ['Net Collections', data.report.net], ['Hospital Revenue', data.report.hospital_cut], ['Doctor Earnings', data.report.doctor_cut],
-  ] as const : [];
+  const summary: [string, number][] = data ? (
+    view === 'transactions'
+      ? [['Collected', data.report.collected], ['Refunded', data.report.refunded], ['Net collections', data.report.net]]
+      : [['Net collections', data.report.net], ['Hospital share', data.report.hospital_cut], ['Doctor earnings', data.report.doctor_cut]]
+  ) : [];
   const totals = new Map<number, DoctorTotals>();
   for (const item of data?.appointments || []) {
     const id = item.doctor.id;
@@ -87,48 +96,79 @@ export default function ReportsPage() {
     row.earnings += item.doctor_earnings;
     totals.set(id, row);
   }
-  const fields = [
-    ['visit_type', 'Visit type', [['first', 'First Visit'], ['followup', 'Follow-up Visit'], ['report', 'Report Checking']]],
-    ['payment_method', 'Payment method', [['cash', 'Cash'], ['online', 'Online']]],
-    ['status', 'Appointment status', [['pending', 'Pending'], ['confirmed', 'Confirmed'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['no_show', 'No-show'], ['expired', 'Expired']]],
-  ] as const;
+  const appointmentView = view === 'appointments' || view === 'by-doctor';
+  const from = params.get('from') || data?.from_date || '';
+  const to = params.get('to') || data?.to_date || '';
+  const selectedDepartment = params.get('department') || '';
 
-  return <AppLayout>
-    <div className="page-heading"><h1>Reports &amp; Analytics</h1><button className="button button-primary" type="button" onClick={() => void exportExcel()} disabled={exporting || !data}>{exporting ? 'Preparing Excel' : 'Export Excel (.xlsx)'}</button></div>
-    <div className="panel management-table-tools">
-      <select className="field-control" aria-label="Report" value={view} onChange={(e) => filter('view', e.target.value)}>{views.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
-      <select className="field-control" aria-label="Date range" defaultValue="" onChange={(e) => preset(e.target.value)}>
-        <option value="">Custom date range</option><option value="1">Daily</option><option value="7">Weekly</option><option value="30">Monthly</option><option value="365">Yearly</option>
+  return <>
+    <div className="page-heading">
+      <div><h1>Reports &amp; analytics</h1><p>Review consultation volume and reconcile settled payments.</p></div>
+      <button className="button button-outline" type="button" onClick={() => void exportExcel()} disabled={exporting || loading || !!error || !data}>{exporting ? 'Preparing Excel?' : 'Export workbook'}</button>
+    </div>
+    <nav className="filter-tabs" aria-label="Report view">
+      {views.map(([key, label]) => <button key={key} className={`filter-tab ${view === key ? 'active' : ''}`}
+        type="button" aria-pressed={view === key} onClick={() => filter('view', key)}>{label}</button>)}
+    </nav>
+    <form key={`${from}:${to}`} className="panel padded-panel workflow-toolbar" onSubmit={(e) => {
+      e.preventDefault();
+      const draft = new FormData(e.currentTarget);
+      setParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('from', String(draft.get('from')));
+        next.set('to', String(draft.get('to')));
+        return next;
+      });
+    }}>
+      <label>From <input className="field-control" name="from" type="date" required defaultValue={from} /></label>
+      <label>To <input className="field-control" name="to" type="date" required defaultValue={to} /></label>
+      <button type="submit" className="button button-outline">Apply dates</button>
+      <select className="field-control" aria-label="Date presets" value="" onChange={(e) => preset(e.target.value)}>
+        <option value="">Date presets</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="365">Last year</option>
       </select>
-      <label>From <input className="field-control" type="date" value={params.get('from') || data?.from_date || ''} onChange={(e) => filter('from', e.target.value)} /></label>
-      <label>To <input className="field-control" type="date" value={params.get('to') || data?.to_date || ''} onChange={(e) => filter('to', e.target.value)} /></label>
-      <select className="field-control" aria-label="Doctor" value={params.get('doctor') || ''} onChange={(e) => filter('doctor', e.target.value)}>
-        <option value="">All doctors</option>{data?.doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
-      </select>
-      <select className="field-control" aria-label="Department" value={params.get('department') || ''} onChange={(e) => filter('department', e.target.value)}>
+      <select className="field-control" aria-label="Department" value={selectedDepartment} onChange={(e) => {
+        const next = new URLSearchParams(params);
+        if (e.target.value) next.set('department', e.target.value);
+        else next.delete('department');
+        next.delete('doctor');
+        setParams(next);
+      }}>
         <option value="">All departments</option>{[...new Map(data?.doctors.flatMap((d) => d.department ? [[d.department.id, d.department.name] as const] : []))].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
-      {fields.map(([key, label, options]) => <select key={key} className="field-control" aria-label={label} value={params.get(key) || ''} onChange={(e) => filter(key, e.target.value)}>
-        <option value="">{label}</option>{options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select>)}
-    </div>
-    {error ? <p role="alert">{error}</p> : !data ? <LoadingScreen /> : <>
-      {view === 'appointments' || view === 'by-doctor' ? <div className="metric-grid three-metrics">
-        {[['Appointments', data.report.total], ['Completed', data.report.completed], ['Cancelled', data.report.cancelled]].map(([label, value]) => <div className="metric-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-      </div> : <section className="panel padded-panel report-summary" aria-label="Financial summary">
-        {summary.map(([label, value]) => <div key={label}><span>{label}</span><strong>{money(value)}</strong><meter aria-label={label} min={0} max={Math.max(1, ...summary.map(([, n]) => Math.abs(n)))} value={Math.abs(value)} /></div>)}
-      </section>}
+      <select className="field-control" aria-label="Doctor" value={params.get('doctor') || ''} onChange={(e) => filter('doctor', e.target.value)}>
+        <option value="">All doctors</option>{data?.doctors.filter((doctor) => !selectedDepartment || String(doctor.department?.id) === selectedDepartment).map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
+      </select>
+    </form>
+    <p className="workspace-refresh" role="status">{loading && data ? 'Updating report?' : ''}</p>
+    <p className="workflow-note">{appointmentView ? 'Dates refer to scheduled consultations.' : 'Dates refer to when payments or refunds were settled.'}</p>
+    {error && <p className="form-errors" role="alert">{error}</p>}
+    {!data ? !error && <LoadingScreen /> : <div aria-busy={loading}>
+      <div className="metric-grid three-metrics">
+        {(appointmentView
+          ? [['Appointments', data.report.total], ['Completed', data.report.completed], ['Cancelled', data.report.cancelled]]
+          : summary.map(([label, value]) => [label, money(value)]))
+          .map(([label, value]) => <div className="metric-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+      </div>
       {view === 'appointments' ? <ManagementTable rows={data.appointments} rowKey={(item) => item.id} dateColumn={3} columns={[
         { heading: 'Appointment', value: (a) => a.reference, cell: (a) => <Link to={`/appointments/${a.id}`}>{a.reference}</Link> },
         { heading: 'Doctor', value: (a) => a.doctor.name }, { heading: 'Patient', value: (a) => a.patient_name },
         { heading: 'Consultation date', value: (a) => a.slot.date, cell: (a) => formatDisplayDate(a.slot.date) },
         { heading: 'Visit type', value: (a) => a.visit_type_display }, { heading: 'Status', value: (a) => a.status_display, cell: (a) => <StatusPill status={a.status} label={a.status_display} /> },
-      ]} /> : view === 'collections' || view === 'refunds' ? <ManagementTable key={view} rows={data.transactions.filter((item) => item.kind === (view === 'refunds' ? 'refund' : 'charge'))} rowKey={(item) => item.id} dateColumn={4} columns={[
+      ]} /> : view === 'transactions' ? <ManagementTable key={view} rows={data.transactions.filter((item) => !transactionKind || item.kind === transactionKind)}
+        rowKey={(item) => item.id} dateColumn={5}
+        filters={<select className="field-control" aria-label="Transaction type" value={transactionKind} onChange={(e) => {
+          const next = new URLSearchParams(params);
+          next.set('view', 'transactions');
+          if (e.target.value) next.set('kind', e.target.value);
+          else next.delete('kind');
+          setParams(next);
+        }}><option value="">All transactions</option><option value="charge">Payments</option><option value="refund">Refunds</option></select>} columns={[
         { heading: 'Transaction', value: (item) => item.id, cell: (item) => <Link to={`/appointments/${item.appointment_id}#payment-${item.id}`}>{item.id}</Link> },
         { heading: 'Appointment', value: (item) => item.reference }, { heading: 'Doctor', value: (item) => item.doctor },
+        { heading: 'Type', value: (item) => item.kind === 'refund' ? 'Refund' : 'Payment' },
         { heading: 'Method', value: (item) => item.method_display }, { heading: 'Transaction date', value: (item) => item.processed_at, cell: (item) => formatDateTime(item.processed_at) },
         { heading: 'Amount', value: (item) => item.amount, cell: (item) => money(item.amount) },
-      ]} /> : <ManagementTable key={view} rows={[...totals.values()].filter((row) => view === 'by-doctor' ? row.appointments > 0 : row.gross !== 0 || row.refunds !== 0)} rowKey={(item) => item.id} columns={[
+      ]} /> : <ManagementTable key={view} rows={[...totals.values()].filter((row) => view === 'by-doctor' ? row.appointments > 0 : row.gross !== 0 || row.refunds !== 0)} rowKey={(item) => item.id} dateColumn={view === 'by-doctor' ? 2 : 4} columns={[
         { heading: 'Doctor', value: (item) => item.doctor }, { heading: 'Department', value: (item) => item.department },
         ...(view === 'by-doctor' ? [{ heading: 'Appointments', value: (item: DoctorTotals) => item.appointments }] : [
           { heading: 'Gross collections', value: (item: DoctorTotals) => item.gross, cell: (item: DoctorTotals) => money(item.gross) },
@@ -137,6 +177,6 @@ export default function ReportsPage() {
           { heading: 'Doctor earnings', value: (item: DoctorTotals) => item.earnings, cell: (item: DoctorTotals) => money(item.earnings) },
         ]),
       ]} />}
-    </>}
-  </AppLayout>;
+    </div>}
+  </>;
 }

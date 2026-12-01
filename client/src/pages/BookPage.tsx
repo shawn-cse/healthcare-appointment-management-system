@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { BookingRules, VisitField, type PaymentMethod, type VisitType } from '../components/BookingFields.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { AppointmentSlot, Doctor } from '../types/index.ts';
 
-type SlotData = { slot: AppointmentSlot; doctor: Doctor; gateway_enabled: boolean };
+type SlotData = { slot: AppointmentSlot; doctor: Doctor; gateway_enabled: boolean; eligible_visit_types: VisitType[] };
 
 export default function BookPage() {
   const { slotId } = useParams();
@@ -19,16 +18,22 @@ export default function BookPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    const controller = new AbortController();
     setError('');
     setData(undefined);
-    api.get<SlotData>(`/catalog/slots/${slotId}`).then(({ data }) => {
+    setVisit('first');
+    api.get<SlotData>(`/catalog/slots/${slotId}`, { signal: controller.signal }).then(({ data }) => {
       setData(data);
       setPayment(data.doctor.accepted_payment_methods.find((method) => method === 'cash' || data.gateway_enabled) || '');
-    }).catch((err) => setError(getApiErrorMessage(err, 'This consultation time is currently unavailable.')));
+    }).catch((err) => {
+      if (!controller.signal.aborted) setError(getApiErrorMessage(err, 'This consultation time is currently unavailable.'));
+    });
+    return () => controller.abort();
   }, [slotId]);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!data || !payment) return;
+    if (!data || !payment || saving) return;
+    setError('');
     setSaving(true);
     try {
       const response = await api.post<{ appointment: { id: number }; message: string }>('/appointments', { slot_id: data.slot.id, visit_type: visit, payment_method: payment });
@@ -52,13 +57,13 @@ export default function BookPage() {
     finally { setSaving(false); }
   }
 
-  return <AppLayout><div className="page-heading"><h1>Book Appointment</h1>
+  return <><div className="page-heading"><h1>Book Appointment</h1>
     <Link className="button button-outline" to={data ? `/doctors/${data.doctor.profile_slug}#booking` : '/doctors'}>Choose another time</Link>
   </div>
     {error && <p role="alert" className="form-errors">{error}</p>}
-    {!data ? !error && <LoadingScreen /> : <form className="panel padded-panel form-grid" onSubmit={submit}>
+    {!data ? !error && <LoadingScreen /> : <form className="panel padded-panel workflow-form" onSubmit={submit}>
       <div className="form-group full"><h2>{data.doctor.full_doctor_title}</h2><p>{data.doctor.department?.name} · {formatLongDate(data.slot.date)} · {data.slot.start_time_12h}–{data.slot.end_time_12h}</p></div>
-      <VisitField value={visit} onChange={setVisit} />
+      <VisitField value={visit} onChange={setVisit} eligible={data.eligible_visit_types} />
       <label className="form-group">Payment method<select className="field-control" required value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod)}>
         <option value="" disabled>Select payment method</option>
         {data.doctor.accepted_payment_methods.map((method) => <option key={method} value={method} disabled={method === 'online' && !data.gateway_enabled}>
@@ -68,5 +73,5 @@ export default function BookPage() {
       <BookingRules doctor={data.doctor} visit={visit} />
       <button className="button button-primary" disabled={saving || !payment}>{saving ? 'Processing…' : payment === 'online' && data.gateway_enabled ? 'Confirm & Pay Online' : 'Confirm appointment'}</button>
     </form>}
-  </AppLayout>;
+  </>;
 }

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenTimePicker } from '../components/DateTimePickers.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Doctor, WeeklyAvailability } from '../types/index.ts';
@@ -76,14 +75,14 @@ export function WeeklyFormPage() {
 
   if (loading) {
     return (
-      <AppLayout>
+      <>
         <LoadingScreen />
-      </AppLayout>
+      </>
     );
   }
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
           <p className="eyebrow">WEEKLY CLINIC RULE</p>
@@ -139,6 +138,6 @@ export function WeeklyFormPage() {
           </div>
         </form>
       </div>
-    </AppLayout>
+    </>
   );
 }

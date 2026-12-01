@@ -9,7 +9,7 @@ export default defineConfig({
       '/api': 'http://localhost:5000',
       '/health': 'http://localhost:5000',
       '/media': 'http://localhost:5000',
-      '/payments': 'http://localhost:5000',
+      '/payments/callback/': 'http://localhost:5000',
     },
   },
 });

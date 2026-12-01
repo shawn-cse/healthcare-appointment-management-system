@@ -1,17 +1,10 @@
-export function LoadingScreen({ label = 'Loading…' }: { label?: string }) {
-  return (
-    <div
-      style={{
-        display: 'grid',
-        placeItems: 'center',
-        minHeight: '45vh',
-        color: '#475569',
-        fontWeight: 600,
-      }}
-    >
-      {label}
-    </div>
-  );
+const hospitalTimeZone = 'Asia/Dhaka';
+
+export function LoadingScreen({ label = 'Loading?' }: { label?: string }) {
+  return <div className="loading-screen" role="status">
+    <span className="loading-spinner" aria-hidden="true" />
+    <span>{label}</span>
+  </div>;
 }
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {
@@ -45,6 +38,7 @@ export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat('en-GB', {
+    timeZone: hospitalTimeZone,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -52,4 +46,10 @@ export function formatDateTime(iso: string): string {
     minute: '2-digit',
     hour12: true,
   }).format(d);
+}
+
+export function hospitalDate(date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: hospitalTimeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(date);
 }

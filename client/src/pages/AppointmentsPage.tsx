@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { PageSizeControl, SortableColumn } from '../components/ManagementTable.tsx';
-import { AppLayout } from '../components/Layout.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatDisplayDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -29,6 +28,8 @@ export default function AppointmentsPage() {
 
   const [data, setData] = useState<ApptsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const listRequest = useRef<AbortController>(null);
 
   // Filters synced to URL search params
   const status = searchParams.get('status') || '';
@@ -62,7 +63,12 @@ export default function AppointmentsPage() {
   const isPatient = user?.role === 'patient';
 
   const fetchList = useCallback(() => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     setLoading(true);
+    setLoadError('');
+    setSelectedIds([]);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     if (payment) params.set('payment', payment);
@@ -82,17 +88,18 @@ export default function AppointmentsPage() {
     }
 
     api
-      .get<ApptsResponse>(`/appointments?${params.toString()}`)
+      .get<ApptsResponse>(`/appointments?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         setData(res.data);
         setSelectedIds([]);
       })
-      .catch((err) => showToast(getApiErrorMessage(err, 'Failed to load appointments.'), 'error'))
-      .finally(() => setLoading(false));
-  }, [status, payment, paymentMethod, visitType, q, datePreset, dateFrom, dateTo, doctor, sort, page, size, isPatient, showToast]);
+      .catch((err) => { if (!controller.signal.aborted) setLoadError(getApiErrorMessage(err, 'Failed to load appointments.')); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+  }, [status, payment, paymentMethod, visitType, q, datePreset, dateFrom, dateTo, doctor, sort, page, size, isPatient]);
 
   useEffect(() => {
     fetchList();
+    return () => listRequest.current?.abort();
   }, [fetchList]);
 
   useEffect(() => {
@@ -109,7 +116,7 @@ export default function AppointmentsPage() {
         else next.delete(k);
       }
       if (!('page' in updates)) next.set('page', '1');
-      setSearchParams(next);
+      setSearchParams(next, { replace: 'q' in updates });
     },
     [searchParams, setSearchParams]
   );
@@ -195,11 +202,11 @@ export default function AppointmentsPage() {
     });
     if (!ok) return;
     try {
-      const res = await api.post<{ message: string }>('/appointments/bulk', {
+      const res = await api.post<{ message: string; updated: number }>('/appointments/bulk', {
         selected: selectedIds,
         action: bulkAction,
       });
-      showToast(res.data.message || 'Bulk update completed.', 'success');
+      showToast(res.data.message, res.data.updated ? 'success' : 'warning');
       setBulkAction('');
       fetchList();
     } catch (err) {
@@ -229,15 +236,14 @@ export default function AppointmentsPage() {
       ];
 
   return (
-    <AppLayout>
+    <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">{isPatient ? 'MY CONSULTATIONS' : 'CLINICAL SCHEDULING'}</p>
           <h1>{isPatient ? 'My Appointments' : 'Appointments'}</h1>
           <p>
             {isPatient
-              ? 'View your booking serials, consultation timings, online payments, and visit status.'
-              : 'Real-time consultation queue, cash collection desk, bulk updates, and patient check-ins.'}
+              ? 'Find your appointment time, queue number, and payment status.'
+              : user?.role === 'doctor' ? 'Review your consultation list and update visit outcomes.' : 'Find bookings, check visit status, and open appointment details.'}
           </p>
         </div>
         <div className="heading-actions no-print">
@@ -295,10 +301,9 @@ export default function AppointmentsPage() {
               }}
             >
               <div className="sheet-indicator">
-                <span className="live-dot-pulse" />
+
                 <span>
-                  Showing <strong>{appts.length}</strong> of <strong>{data?.total ?? 0}</strong>{' '}
-                  bookings
+                  {loading ? 'Updating appointments?' : `${data?.total ?? 0} matching appointments`}
                 </span>
               </div>
               {!isPatient && (
@@ -329,7 +334,7 @@ export default function AppointmentsPage() {
             >
               {statusTabs.map(([val, lbl]) => (
                 <option key={val || 'all'} value={val}>
-                  {val === '' ? (isPatient ? 'All Statuses' : 'All Statuses') : lbl}
+                  {val === '' ? 'All statuses' : lbl}
                 </option>
               ))}
             </select>
@@ -458,7 +463,7 @@ export default function AppointmentsPage() {
                 required
               >
                 <option value="">Choose bulk action...</option>
-                <option value="cash">Record Cash Payment</option>
+                {user?.role !== 'doctor' && <option value="cash">Record cash payment</option>}
                 <option value="completed">Mark Completed</option>
                 <option value="no_show">Mark Did Not Attend</option>
                 {(user?.role === 'doctor' || user?.role === 'admin') && (
@@ -473,8 +478,9 @@ export default function AppointmentsPage() {
         )}
 
         {/* Excel Sheet Table */}
-        {loading ? (
-          <LoadingScreen label="Loading consultation sheet..." />
+        {loadError && <p className="form-errors padded-panel" role="alert">{loadError}</p>}
+        {loading && !data ? (
+          <LoadingScreen label="Loading appointments?" />
         ) : appts.length === 0 ? (
           <div className="empty-state" style={{ padding: 48 }}>
             <h3>No appointments match these filters</h3>
@@ -799,6 +805,6 @@ export default function AppointmentsPage() {
       )}
 
       {/* Patient Cancel Modal */}
-    </AppLayout>
+    </>
   );
 }
