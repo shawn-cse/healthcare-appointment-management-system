@@ -370,7 +370,7 @@ export async function createStaff(req: Request, res: Response): Promise<void> {
   const parsedSched = parseScheduleInputs(body);
   const pwHash = await hashPassword(newPassword);
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
       data: {
         role,

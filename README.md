@@ -1,8 +1,8 @@
 # Green Hospital — Clinical Appointment & Management System
 
-Green Hospital is a self-hosted, web-based hospital appointment and management platform built with **TypeScript, React, Vite, Express, Prisma, and SQLite**. It supports specialist consultations, chamber and room scheduling, front desk booking, cash and online SSLCommerz payments, refunds, complaints and support, audit logs, and patient portal workflows without Docker, WSL, or external database setup.
+Green Hospital is a self-hosted, web-based hospital appointment and management platform for specialist consultations, chamber and room scheduling, front desk booking, payments and refunds, complaints and support, and patient portal services.
 
-## Demo Credentials
+## Demo Login
 
 | Role | Username | Email | Password | Access |
 | :--- | :--- | :--- | :--- | :--- |
@@ -11,40 +11,58 @@ Green Hospital is a self-hosted, web-based hospital appointment and management p
 | Receptionist | `shirin` | `shirin.reception@gmail.com` | `abc123` | Front desk booking & check-in |
 | Patient | `patient1` | `patient.amin1@gmail.com` | `abc123` | Patient portal & booking |
 
-## Prerequisites
+## 1. Prerequisite Setup
 
-- **Node.js 22 LTS** (`>=22.0.0`)
-- **pnpm** (`>=9.0.0`)
+Install **VS Code**, **Node.js 22 LTS**, and **pnpm** (no administrator privileges, Docker, or PostgreSQL needed):
 
-*(No Docker, WSL, or separate PostgreSQL installation required. Works natively on Windows without administrator privileges.)*
+```powershell
+winget install -e --id OpenJS.NodeJS.LTS
+npm install -g pnpm
+```
 
-## Quick Start
+Verify installation:
 
-Install dependencies (automatically configures `.env`, generates the Prisma Client, creates the persistent SQLite database at `server/data/green_hospital.db`, and seeds starter accounts when the database is empty):
+```powershell
+node -v
+pnpm -v
+```
+
+## 2. First Time Project Open
+
+Open the project folder in VS Code and run:
 
 ```bash
 pnpm install
+pnpm dev
 ```
 
-Start the Express API and Vite frontend together:
+*(Automatically sets up `.env`, generates Prisma Client, creates the persistent SQLite database at `server/data/green_hospital.db`, seeds starter accounts, and starts the app.)*
+
+Open `http://localhost:8000`.
+
+## 3. Reopen Project
+
+To start the project again later (all saved data is preserved):
 
 ```bash
 pnpm dev
 ```
 
-Open `http://localhost:8000` in your browser.
+To stop the servers, press `Ctrl + C` in the terminal.
 
-> Existing database records in `server/data/green_hospital.db` are preserved across restarts and subsequent `pnpm install` / `pnpm dev` runs.
+## 4. Rebuild After Code Change
+
+After updating source code or dependencies, typecheck, test, rebuild, and restart:
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm dev
+```
 
 ## Essential Links
 
 - **Web UI:** `http://localhost:8000`
-- **API Server:** `http://localhost:5000`
-- **Health Check:** `http://localhost:8000/health` (or `http://localhost:5000/health`) — returns `{"status":"ok","db":"connected"}`
-
-## Useful Commands
-
-- **Run Integration Tests:** `pnpm test`
-- **Typecheck (API + Web):** `pnpm typecheck`
-- **Production Build:** `pnpm build`
-- **Close / Stop Servers:** Press `Ctrl + C` in the terminal
+- **API Health:** `http://localhost:8000/health` (or `http://localhost:5000/health`)

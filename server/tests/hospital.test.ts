@@ -48,7 +48,11 @@ async function resetTestDb() {
     for (const table of tables) {
       await prisma.$executeRawUnsafe(`DELETE FROM "${table}"`);
     }
-    await prisma.$executeRawUnsafe(`DELETE FROM sqlite_sequence`);
+    try {
+      await prisma.$executeRawUnsafe(`DELETE FROM sqlite_sequence`);
+    } catch {
+      // sqlite_sequence is created only after the first AUTOINCREMENT insert
+    }
   } finally {
     await prisma.$executeRawUnsafe('PRAGMA foreign_keys = ON');
   }
@@ -248,9 +252,9 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     };
 
     adminToken = await loginStaff('admin', 'secureAdmin123!');
-    doctorToken = await loginStaff('doctor_one', 'secureDoctor123!');
-    otherDoctorToken = await loginStaff('doctor_two', 'secureDoctor123!');
-    receptionToken = await loginStaff('reception_one', 'secureReception123!');
+    doctorToken = await loginStaff('doctor.one', 'secureDoctor123!');
+    otherDoctorToken = await loginStaff('doctor.two', 'secureDoctor123!');
+    receptionToken = await loginStaff('reception.one', 'secureReception123!');
     patientToken = await loginPatient('patient1', 'securePatient123!');
     otherPatientToken = await loginPatient('patient2', 'securePatient123!');
   });
