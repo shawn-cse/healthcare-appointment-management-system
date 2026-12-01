@@ -8,8 +8,7 @@ coverage/
 *.tsbuildinfo
 .vite/
 
-# Environment & Secrets
-.env
+# Environment & Local Overrides (.env kept tracked per user request)
 .env.local
 .env.*.local
 
