@@ -1,5 +1,5 @@
 import type { User } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
 import { doctorAllowed } from './access.js';
 import { logAudit } from './audit.js';
@@ -7,16 +7,12 @@ import { gatewayRefund } from './gateway.js';
 
 export async function approveRefund(refundId: bigint, actor: User) {
   if (!actor.isActive || actor.role !== 'admin') throw new HttpError(403, 'Only an active administrator can approve refunds.');
-  return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_refundrequest WHERE id = ${refundId} FOR UPDATE
-    `;
-    if (!locked.length) throw new HttpError(404, 'Refund request not found.');
-
-    const refund = await tx.refundRequest.findUniqueOrThrow({
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
+    const refund = await tx.refundRequest.findUnique({
       where: { id: refundId },
       include: { appointment: { include: { slot: { include: { doctor: true } } } } },
     });
+    if (!refund) throw new HttpError(404, 'Refund request not found.');
 
     if (refund.status !== 'pending') {
       throw new HttpError(400, 'Only pending requests may be approved.');
@@ -40,20 +36,16 @@ export async function approveRefund(refundId: bigint, actor: User) {
       tx
     );
     return updated;
-  });
+  }));
 }
 
 export async function finalizeCashRefund(refundId: bigint, actor: User, reference = '') {
-  return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_refundrequest WHERE id = ${refundId} FOR UPDATE
-    `;
-    if (!locked.length) throw new HttpError(404, 'Refund request not found.');
-
-    const refund = await tx.refundRequest.findUniqueOrThrow({
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
+    const refund = await tx.refundRequest.findUnique({
       where: { id: refundId },
       include: { appointment: { include: { slot: { include: { doctor: true } } } } },
     });
+    if (!refund) throw new HttpError(404, 'Refund request not found.');
 
     const allowed = await doctorAllowed(actor, refund.appointment.slot.doctor, tx);
     if (!['admin', 'receptionist'].includes(actor.role) || !allowed) {
@@ -100,17 +92,12 @@ export async function finalizeCashRefund(refundId: bigint, actor: User, referenc
       tx
     );
     return updated;
-  });
+  }));
 }
 
 export async function submitOnlineRefund(refundId: bigint, actor: User) {
-  const prep = await prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_refundrequest WHERE id = ${refundId} FOR UPDATE
-    `;
-    if (!locked.length) throw new HttpError(404, 'Refund request not found.');
-
-    const refund = await tx.refundRequest.findUniqueOrThrow({
+  const prep = await runWriteTx(() => prisma.$transaction(async (tx) => {
+    const refund = await tx.refundRequest.findUnique({
       where: { id: refundId },
       include: {
         appointment: {
@@ -124,6 +111,7 @@ export async function submitOnlineRefund(refundId: bigint, actor: User) {
         },
       },
     });
+    if (!refund) throw new HttpError(404, 'Refund request not found.');
 
     const allowed = await doctorAllowed(actor, refund.appointment.slot.doctor, tx);
     if (!['admin', 'receptionist'].includes(actor.role) || !allowed) {
@@ -152,7 +140,7 @@ export async function submitOnlineRefund(refundId: bigint, actor: User) {
       amount: Number(refund.amount),
       bankTransactionId: charge.bankTransactionId,
     };
-  });
+  }));
 
   let externalId: string;
   try {
@@ -169,10 +157,7 @@ export async function submitOnlineRefund(refundId: bigint, actor: User) {
     );
   }
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT id FROM hospital_refundrequest WHERE id = ${prep.refundId} FOR UPDATE
-    `;
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
     const refund = await tx.refundRequest.findUniqueOrThrow({ where: { id: prep.refundId } });
     await tx.paymentTransaction.create({
       data: {
@@ -187,20 +172,16 @@ export async function submitOnlineRefund(refundId: bigint, actor: User) {
     });
     await logAudit(actor, 'refund.gateway_submitted', prep.reference, externalId, tx);
     return refund;
-  });
+  }));
 }
 
 export async function rejectRefund(refundId: bigint, actor: User, note = '') {
-  return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_refundrequest WHERE id = ${refundId} FOR UPDATE
-    `;
-    if (!locked.length) throw new HttpError(404, 'Refund request not found.');
-
-    const refund = await tx.refundRequest.findUniqueOrThrow({
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
+    const refund = await tx.refundRequest.findUnique({
       where: { id: refundId },
       include: { appointment: { include: { slot: { include: { doctor: true } } } } },
     });
+    if (!refund) throw new HttpError(404, 'Refund request not found.');
 
     const allowed = await doctorAllowed(actor, refund.appointment.slot.doctor, tx);
     if (!['admin', 'receptionist'].includes(actor.role) || !allowed) {
@@ -227,5 +208,5 @@ export async function rejectRefund(refundId: bigint, actor: User, note = '') {
 
     await logAudit(actor, 'refund.rejected', refund.appointment.reference, note, tx);
     return updated;
-  });
+  }));
 }

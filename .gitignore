@@ -13,7 +13,11 @@ coverage/
 .env.local
 .env.*.local
 
-# Runtime Media & Logs
+# SQLite Database & Runtime Media/Logs
+server/data/*.db
+server/data/*.db-journal
+server/data/*.db-shm
+server/data/*.db-wal
 media/
 *.log
 

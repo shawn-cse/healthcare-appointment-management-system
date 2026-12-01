@@ -1,4 +1,4 @@
-import { ensureDatabaseSchema, prisma } from './config/db.js';
+import { ensureDatabaseSchema, prisma, runWriteTx } from './config/db.js';
 import { bookingHorizonDays, materializeWeekly, reconcileExpired } from './services/appointments.js';
 import { logAudit } from './services/audit.js';
 import { gatewayEnabled, gatewayRefundStatus } from './services/gateway.js';
@@ -44,10 +44,7 @@ export async function runMaintenanceCycle(): Promise<{ expired: number; material
       try {
         const result = await gatewayRefundStatus(txn.refundReference);
         if (String(result.status || '').toLowerCase() === 'refunded') {
-          await prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`
-              SELECT id FROM hospital_refundrequest WHERE id = ${refund.id} FOR UPDATE
-            `;
+          await runWriteTx(() => prisma.$transaction(async (tx) => {
             const current = await tx.refundRequest.findUnique({ where: { id: refund.id } });
             if (!current || current.status !== 'processing') return;
             const now = new Date();
@@ -71,7 +68,7 @@ export async function runMaintenanceCycle(): Promise<{ expired: number; material
             });
             await tx.complaint.updateMany({ where: { appointmentId: appt.id, category: 'refund_request', status: { in: ['submitted', 'reviewing', 'approved'] } }, data: { status: 'resolved', response: 'The payment gateway confirmed the refund.' } });
             await logAudit(null, 'refund.gateway_confirmed', appt.reference, txn.refundReference, tx);
-          });
+          }));
         }
       } catch (err) {
         console.error(`[worker] Refund reconciliation error for request ${refund.id}:`, err);

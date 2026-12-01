@@ -1,16 +1,17 @@
 {
   "name": "green-hospital-server",
-  "version": "2.0.0",
-  "description": "Green Hospital - TypeScript Express + Prisma + PostgreSQL Backend",
+  "version": "2.1.0",
+  "description": "Green Hospital - TypeScript Express + Prisma + SQLite Backend",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
-    "migrate": "node dist/migrate.js",
-    "worker": "node dist/worker.js",
+    "migrate": "tsx src/migrate.ts",
+    "worker": "tsx src/worker.ts",
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/seed/seed.ts",
+    "db:generate": "prisma generate",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run"
   },

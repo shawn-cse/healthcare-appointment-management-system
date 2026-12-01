@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import type { Prisma, PrismaClient, User } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
+import {
+  appointmentExistsByReferenceCI,
+  complaintExistsByTicketCodeCI,
+} from '../utils/sqlite.js';
 import {
   addDaysDate,
   dateToIso,
@@ -57,7 +61,6 @@ export async function settleMonthlyCommission(
   const nextMonth = new Date(firstDay);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
   const midnight = parseTimeStr('00:00')!;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`monthly-commission:${doctorId}:${dateToIso(firstDay)}`}, 0))`;
   const payments = await tx.paymentTransaction.findMany({
     where: { kind: 'charge', status: 'verified', processedAt: { gte: localStartUtc(firstDay, midnight), lt: localStartUtc(nextMonth, midnight) },
       appointment: { commissionMode: 'monthly', slot: { doctorId } } },
@@ -80,10 +83,7 @@ export async function generateUniqueReference(db: DbClient = prisma): Promise<st
     for (let i = 0; i < 6; i++) {
       code += chars[crypto.randomInt(chars.length)];
     }
-    const exists = await db.appointment.findFirst({
-      where: { reference: { equals: code, mode: 'insensitive' } },
-      select: { id: true },
-    });
+    const exists = await appointmentExistsByReferenceCI(code, db);
     if (!exists) return code;
   }
 }
@@ -96,10 +96,7 @@ export async function generateUniqueTicketCode(db: DbClient = prisma): Promise<s
       code += chars[crypto.randomInt(chars.length)];
     }
     if (!/[A-Z]/.test(code) || !/[0-9]/.test(code)) continue;
-    const exists = await db.complaint.findFirst({
-      where: { ticketCode: { equals: code, mode: 'insensitive' } },
-      select: { id: true },
-    });
+    const exists = await complaintExistsByTicketCodeCI(code, db);
     if (!exists) return code;
   }
 }
@@ -158,7 +155,6 @@ export async function materializeWeekly(
   if (pending.length) {
     const result = await db.appointmentSlot.createMany({
       data: pending,
-      skipDuplicates: true,
     });
     return result.count;
   }
@@ -302,15 +298,8 @@ export interface CreateAppointmentInput {
 }
 
 export async function createAppointment(input: CreateAppointmentInput) {
-  return prisma.$transaction(async (tx) => {
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
     const slotId = input.slotId;
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_appointmentslot WHERE id = ${slotId} FOR UPDATE
-    `;
-    if (!locked.length) {
-      throw new HttpError(404, 'Consultation session not found.');
-    }
-
     const slot = await tx.appointmentSlot.findUnique({
       where: { id: slotId },
       include: {
@@ -369,7 +358,6 @@ export async function createAppointment(input: CreateAppointmentInput) {
 
     validateSlotForBooking(slot, actor.role !== 'patient');
 
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`booking:${phone}`}, 0))`;
     {
       const duplicate = await tx.appointment.findFirst({
         where: {
@@ -494,7 +482,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
         },
       },
     });
-  });
+  }));
 }
 
 async function recordCashPaymentInTx(
@@ -503,9 +491,6 @@ async function recordCashPaymentInTx(
   note: string,
   tx: Prisma.TransactionClient
 ) {
-  await tx.$queryRaw`
-    SELECT id FROM hospital_appointment WHERE id = ${appointmentId} FOR UPDATE
-  `;
   const appt = await tx.appointment.findUnique({
     where: { id: appointmentId },
     include: { slot: { include: { doctor: true } } },
@@ -569,7 +554,7 @@ export async function recordCashPayment(
   transaction?: Prisma.TransactionClient
 ) {
   if (transaction) return recordCashPaymentInTx(appointmentId, actor, note, transaction);
-  return prisma.$transaction((tx) => recordCashPaymentInTx(appointmentId, actor, note, tx));
+  return runWriteTx(() => prisma.$transaction((tx) => recordCashPaymentInTx(appointmentId, actor, note, tx)));
 }
 
 export async function cancelAppointment(
@@ -582,9 +567,6 @@ export async function cancelAppointment(
   const reason = (opts.reason || '').slice(0, 500);
 
   const perform = async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`
-      SELECT id FROM hospital_appointment WHERE id = ${appointmentId} FOR UPDATE
-    `;
     const appt = await tx.appointment.findUnique({
       where: { id: appointmentId },
       include: { slot: { include: { doctor: true } } },
@@ -668,14 +650,11 @@ export async function cancelAppointment(
     );
     return updated;
   };
-  return transaction ? perform(transaction) : prisma.$transaction(perform);
+  return transaction ? perform(transaction) : runWriteTx(() => prisma.$transaction(perform));
 }
 
 export async function changeVisitStatus(appointmentId: bigint, actor: User, newStatus: string, transaction?: Prisma.TransactionClient) {
   const perform = async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`
-      SELECT id FROM hospital_appointment WHERE id = ${appointmentId} FOR UPDATE
-    `;
     const appt = await tx.appointment.findUnique({
       where: { id: appointmentId },
       include: { slot: { include: { doctor: true } } },
@@ -706,7 +685,7 @@ export async function changeVisitStatus(appointmentId: bigint, actor: User, newS
     await logAudit(actor, `appointment.${newStatus}`, appt.reference, '', tx);
     return updated;
   };
-  return transaction ? perform(transaction) : prisma.$transaction(perform);
+  return transaction ? perform(transaction) : runWriteTx(() => prisma.$transaction(perform));
 }
 
 export async function reconcileExpired(): Promise<number> {
@@ -723,10 +702,7 @@ export async function reconcileExpired(): Promise<number> {
 
   let count = 0;
   for (const row of candidates) {
-    const expired = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT id FROM hospital_appointment WHERE id = ${row.id} FOR UPDATE
-      `;
+    const expired = await runWriteTx(() => prisma.$transaction(async (tx) => {
       const appt = await tx.appointment.findUnique({ where: { id: row.id } });
       if (
         appt &&
@@ -743,7 +719,7 @@ export async function reconcileExpired(): Promise<number> {
         return true;
       }
       return false;
-    });
+    }));
     if (expired) count++;
   }
   return count;

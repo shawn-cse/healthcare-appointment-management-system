@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
 import {
   appointmentAllowed,
@@ -103,19 +103,19 @@ export async function listAppointments(req: Request, res: Response): Promise<voi
     if (cleanQ) {
       filters.push({
         OR: [
-          { reference: { contains: cleanQ, mode: 'insensitive' } },
-          { guestName: { contains: cleanQ, mode: 'insensitive' } },
-          { guestPhone: { contains: cleanQ, mode: 'insensitive' } },
-          { patient: { firstName: { contains: cleanQ, mode: 'insensitive' } } },
-          { patient: { lastName: { contains: cleanQ, mode: 'insensitive' } } },
-          { patient: { username: { contains: cleanQ, mode: 'insensitive' } } },
-          { slot: { doctor: { user: { firstName: { contains: cleanQ, mode: 'insensitive' } } } } },
-          { slot: { doctor: { user: { lastName: { contains: cleanQ, mode: 'insensitive' } } } } },
-          { slot: { doctor: { user: { username: { contains: cleanQ, mode: 'insensitive' } } } } },
-          { slot: { doctor: { department: { name: { contains: cleanQ, mode: 'insensitive' } } } } },
-          { status: { contains: cleanQ.replace(/[- ]/g, '_'), mode: 'insensitive' } },
-          { paymentStatus: { contains: cleanQ.replace(/[- ]/g, '_'), mode: 'insensitive' } },
-          { visitType: { contains: /report/i.test(cleanQ) ? 'report' : /follow.?up/i.test(cleanQ) ? 'followup' : /first visit/i.test(cleanQ) ? 'first' : cleanQ, mode: 'insensitive' } },
+          { reference: { contains: cleanQ } },
+          { guestName: { contains: cleanQ } },
+          { guestPhone: { contains: cleanQ } },
+          { patient: { firstName: { contains: cleanQ } } },
+          { patient: { lastName: { contains: cleanQ } } },
+          { patient: { username: { contains: cleanQ } } },
+          { slot: { doctor: { user: { firstName: { contains: cleanQ } } } } },
+          { slot: { doctor: { user: { lastName: { contains: cleanQ } } } } },
+          { slot: { doctor: { user: { username: { contains: cleanQ } } } } },
+          { slot: { doctor: { department: { name: { contains: cleanQ } } } } },
+          { status: { contains: cleanQ.replace(/[- ]/g, '_') } },
+          { paymentStatus: { contains: cleanQ.replace(/[- ]/g, '_') } },
+          { visitType: { contains: /report/i.test(cleanQ) ? 'report' : /follow.?up/i.test(cleanQ) ? 'followup' : /first visit/i.test(cleanQ) ? 'first' : cleanQ } },
           ...(parseIsoDate(cleanQ) ? [{ slot: { date: parseIsoDate(cleanQ)! } }] : []),
         ],
       });
@@ -354,8 +354,7 @@ export async function quickUpdateAppointment(req: Request, res: Response): Promi
   if (newStatus === 'cancelled' && collectCash) throw new HttpError(400, 'A cancellation cannot include payment collection.');
   if (req.body?.notes !== undefined) updateData.notes = String(req.body.notes).trim();
 
-  const finalAppt = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_appointment WHERE id = ${id} FOR UPDATE`;
+  const finalAppt = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const current = await tx.appointment.findUniqueOrThrow({ where: { id }, include: { slot: true } });
     if (+current.updatedAt !== +existing.updatedAt || !(await appointmentAllowed(req.user!, current, tx))) {
       throw new HttpError(409, 'The appointment changed. Reload it and try again.');
@@ -375,7 +374,7 @@ export async function quickUpdateAppointment(req: Request, res: Response): Promi
       after: { visit: updated.visitType, fee: updated.fee, status: updated.status, payment: updated.paymentStatus },
     }), tx);
     return updated;
-  });
+  }));
 
   const serialized = serializeAppointment(finalAppt);
   res.json({
@@ -455,10 +454,8 @@ export async function rescheduleAppointment(req: Request, res: Response): Promis
   const rawSlot = String(req.body?.slot_id || '');
   if (!/^\d+$/.test(rawSlot)) throw new HttpError(400, 'Select an available consultation time.');
   const actor = req.user!;
-  await prisma.$transaction(async (tx) => {
+  await runWriteTx(() => prisma.$transaction(async (tx) => {
     const target = BigInt(rawSlot);
-    await tx.$queryRaw`SELECT id FROM hospital_appointmentslot WHERE id = ${target} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM hospital_appointment WHERE id = ${id} FOR UPDATE`;
     const appt = await tx.appointment.findUnique({ where: { id }, include: { slot: { include: { doctor: true } } } });
     if (!appt || !(await appointmentAllowed(actor, appt, tx))) throw new HttpError(404, 'Appointment not found.');
     if (actor.role === 'receptionist') await assertApprovedRequest(id, 'reschedule', actor.id, tx);
@@ -467,7 +464,6 @@ export async function rescheduleAppointment(req: Request, res: Response): Promis
     const slot = await tx.appointmentSlot.findUnique({ where: { id: target }, include: { doctor: { include: { user: true, department: true, chamber: true } } } });
     if (!slot || slot.doctorId !== appt.slot.doctorId) throw new HttpError(400, 'Select a time for the same doctor.');
     validateSlotForBooking(slot, true);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`booking:${appt.guestPhone}`}, 0))`;
     const duplicates = await tx.appointment.count({ where: { id: { not: id }, guestPhone: appt.guestPhone, status: { in: ACTIVE_APPOINTMENT_STATUSES }, slot: { date: slot.date, startTime: slot.startTime } } });
     if (duplicates) throw new HttpError(409, 'The patient already has a booking at this time.');
     const active = await tx.appointment.count({ where: { slotId: target, status: { in: ACTIVE_APPOINTMENT_STATUSES } } });
@@ -481,7 +477,7 @@ export async function rescheduleAppointment(req: Request, res: Response): Promis
     await tx.appointment.update({ where: { id }, data: { slotId: target, serialNumber: (existingSerial._max.serialNumber ?? 0) + 1, paymentDueAt: due } });
     await tx.complaint.updateMany({ where: { appointmentId: id, category: 'reschedule', status: 'approved' }, data: { status: 'resolved', updatedById: actor.id } });
     await logAudit(actor, 'appointment.rescheduled', appt.reference, `Slot ${appt.slotId} → ${target}`, tx);
-  });
+  }));
   res.json({ appointment: serializeAppointment(await prisma.appointment.findUniqueOrThrow({ where: { id }, include: appointmentInclude })), message: 'Appointment rescheduled.' });
 }
 
@@ -655,8 +651,7 @@ export async function changePaymentMethod(req: Request, res: Response): Promise<
     const checkout = await prisma.paymentTransaction.findFirst({ where: { appointmentId: id, kind: 'charge', method: 'online', status: 'initiated' }, select: { externalId: true } });
     if (checkout?.externalId) await reconcileGatewayCheckout(checkout.externalId);
   }
-  await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_appointment WHERE id = ${id} FOR UPDATE`;
+  await runWriteTx(() => prisma.$transaction(async (tx) => {
     const appt = await tx.appointment.findFirst({ where: { id, patientId: req.user!.id } });
     if (!appt) throw new HttpError(404, 'Appointment not found.');
     if (!acceptsPayment(appt.acceptedPaymentMethods, method)) throw new HttpError(400, 'Select an accepted payment method.');
@@ -665,7 +660,7 @@ export async function changePaymentMethod(req: Request, res: Response): Promise<
     if (await tx.paymentTransaction.count({ where: { appointmentId: id, kind: 'charge', status: 'initiated' } })) throw new HttpError(409, 'An online checkout is already in progress.');
     await tx.appointment.update({ where: { id }, data: { paymentMethod: method } });
     await logAudit(req.user, 'payment.method_changed', appt.reference, `${appt.paymentMethod} → ${method}`, tx);
-  });
+  }));
   res.json({ appointment: serializeAppointment(await prisma.appointment.findUniqueOrThrow({ where: { id }, include: appointmentInclude })) });
 }
 

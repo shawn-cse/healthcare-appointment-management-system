@@ -1,6 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
 import { logAudit } from '../services/audit.js';
@@ -30,13 +30,12 @@ export async function sendPhoneCode(req: Request, res: Response) {
   if (!endpoint || !secret || !endpoint.startsWith('https://')) throw new HttpError(503, 'Phone verification is currently unavailable.');
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const now = new Date();
-  const sent = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_user WHERE id = ${user.id} FOR UPDATE`;
+  const sent = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const prior = await tx.phoneChallenge.findUnique({ where: { userId: user.id } });
     if (prior && +now - +prior.sentAt < 60_000) throw new HttpError(429, 'Please wait a minute before requesting another code.');
     const data = { phone, codeHash: hash(user.id, phone, code), sentAt: now, expiresAt: new Date(+now + 600_000), attempts: 0 };
     return tx.phoneChallenge.upsert({ where: { userId: user.id }, create: { userId: user.id, ...data }, update: data });
-  });
+  }));
   try {
     const response = await fetch(endpoint, { method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
       body: JSON.stringify({ to: /^01\d{9}$/.test(phone) ? `+88${phone}` : `+${phone}`, message: `Your Green Hospital verification code is ${code}. It expires in 10 minutes.` }),
@@ -53,8 +52,7 @@ export async function verifyPhoneCode(req: Request, res: Response) {
   const user = req.user!;
   const code = String(req.body?.code || '');
   if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'Enter the six-digit verification code.');
-  const result = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_user WHERE id = ${user.id} FOR UPDATE`;
+  const result = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const account = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
     const challenge = await tx.phoneChallenge.findUnique({ where: { userId: user.id } });
     if (!challenge || challenge.expiresAt <= new Date() || challenge.attempts >= 5 || account.phone !== challenge.phone) return null;
@@ -75,7 +73,7 @@ export async function verifyPhoneCode(req: Request, res: Response) {
     const linked = await tx.appointment.updateMany({ where: { id: { in: eligible.map((item) => item.id) }, patientId: null }, data: { patientId: user.id } });
     await logAudit(user, 'account.phone_verified', Number(user.id), `${linked.count} historical bookings matched`, tx);
     return linked.count;
-  });
+  }));
   if (result === null) throw new HttpError(400, 'The code is invalid or has expired.');
   return res.json({ message: 'Phone verified.', linked: result });
 }

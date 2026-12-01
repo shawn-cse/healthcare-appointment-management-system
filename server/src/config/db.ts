@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
-import './env.js';
+import { SERVER_ROOT } from './env.js';
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+  writeLockQueue?: Promise<void>;
+};
 
 export const prisma =
   globalForPrisma.prisma ||
@@ -15,46 +18,77 @@ if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
 
-const NON_DESTRUCTIVE_SYNC_SQL = [
-  `ALTER TABLE hospital_user ADD COLUMN IF NOT EXISTS chamber_id BIGINT NULL REFERENCES hospital_chamber(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED`,
-  `CREATE INDEX IF NOT EXISTS hospital_user_chamber_id_idx ON hospital_user (chamber_id)`,
-  `ALTER TABLE hospital_user DROP CONSTRAINT IF EXISTS hospital_user_phone_key`,
-  `DROP INDEX IF EXISTS hospital_user_phone_key`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS unique_patient_phone_idx ON hospital_user (phone) WHERE (role = 'patient' AND phone IS NOT NULL AND phone <> '')`,
-  `ALTER TABLE hospital_doctorprofile ALTER COLUMN department_id DROP NOT NULL`,
+/**
+ * Serializes critical write transactions in-process for SQLite so multi-step checks
+ * and booking/payment/refund state transitions stay race-free and avoid SQLITE_BUSY.
+ */
+export async function runWriteTx<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = globalForPrisma.writeLockQueue ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalForPrisma.writeLockQueue = prev.then(() => current, () => current);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+const NON_DESTRUCTIVE_INDEX_SQL = [
+  `CREATE UNIQUE INDEX IF NOT EXISTS "unique_user_email_case_insensitive" ON "hospital_user" (LOWER("email")) WHERE "email" <> ''`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "unique_patient_phone_idx" ON "hospital_user" ("phone") WHERE "role" = 'patient' AND "phone" IS NOT NULL AND "phone" <> ''`,
 ];
 
+let pragmasInitialized = false;
+
+export async function configureSqlitePragmas(): Promise<void> {
+  if (pragmasInitialized) return;
+  try {
+    await prisma.$queryRawUnsafe('PRAGMA journal_mode = WAL');
+    await prisma.$queryRawUnsafe('PRAGMA busy_timeout = 5000');
+    await prisma.$executeRawUnsafe('PRAGMA foreign_keys = ON');
+    pragmasInitialized = true;
+  } catch {
+    // Retry on next call if DB wasn't ready
+  }
+}
+
 export async function ensureDatabaseSchema(): Promise<void> {
-  const prismaDir = path.resolve(process.cwd(), 'prisma');
-  const migrationDir = path.join(prismaDir, 'upgrades');
-  const migrations = (await fs.readdir(migrationDir)).filter((file) => /^\d+_.*\.sql$/.test(file)).sort();
-  const statements = (sql: string) => sql.replace(/^\s*--.*$/gm, '')
-    .split(/;\s*(?:\r?\n|$)/).map((statement) => statement.trim()).filter(Boolean);
-  await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(413209701)`;
-    const [existing] = await tx.$queryRaw<Array<{ tbl: string | null }>>`
-      SELECT to_regclass('public.hospital_user')::text AS tbl
+  const initSqlPath = path.join(SERVER_ROOT, 'prisma', 'sqlite-init.sql');
+
+  const statements = (sql: string) =>
+    sql
+      .replace(/^\s*--.*$/gm, '')
+      .split(/;\s*(?:\r?\n|$)/)
+      .map((statement) => statement.trim())
+      .filter(Boolean);
+
+  await runWriteTx(async () => {
+    await configureSqlitePragmas();
+
+    const existing = await prisma.$queryRaw<Array<{ name: string }>>`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hospital_user'
     `;
-    if (!existing?.tbl) {
-      for (const statement of statements(await fs.readFile(path.join(prismaDir, 'init.sql'), 'utf-8'))) {
-        await tx.$executeRawUnsafe(statement);
+
+    if (existing.length === 0) {
+      const sql = await fs.readFile(initSqlPath, 'utf-8');
+      await prisma.$executeRawUnsafe('PRAGMA foreign_keys = OFF');
+      try {
+        for (const statement of statements(sql)) {
+          await prisma.$executeRawUnsafe(statement);
+        }
+      } finally {
+        await prisma.$executeRawUnsafe('PRAGMA foreign_keys = ON');
       }
     }
-    for (const ddl of NON_DESTRUCTIVE_SYNC_SQL) {
-      await tx.$executeRawUnsafe(ddl);
+
+    for (const ddl of NON_DESTRUCTIVE_INDEX_SQL) {
+      await prisma.$executeRawUnsafe(ddl);
     }
-    await tx.$executeRaw`CREATE TABLE IF NOT EXISTS hospital_schema_upgrade (
-      filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
-    )`;
-    const applied = await tx.$queryRaw<Array<{ filename: string }>>`SELECT filename FROM hospital_schema_upgrade`;
-    for (const filename of migrations) {
-      if (applied.some((row) => row.filename === filename)) continue;
-      for (const statement of statements(await fs.readFile(path.join(migrationDir, filename), 'utf-8'))) {
-        await tx.$executeRawUnsafe(statement);
-      }
-      await tx.$executeRaw`INSERT INTO hospital_schema_upgrade (filename) VALUES (${filename})`;
-    }
-  }, { timeout: 120_000, maxWait: 15_000 });
+  });
 }
 
 export async function checkDatabaseHealth(): Promise<boolean> {

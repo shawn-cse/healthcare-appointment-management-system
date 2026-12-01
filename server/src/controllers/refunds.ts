@@ -91,11 +91,11 @@ export async function listRefunds(req: Request, res: Response): Promise<void> {
   if (keyword) {
     filters.push({
       OR: [
-        { appointment: { reference: { contains: keyword, mode: 'insensitive' } } },
-        { appointment: { guestName: { contains: keyword, mode: 'insensitive' } } },
-        { appointment: { guestPhone: { contains: keyword, mode: 'insensitive' } } },
-        { appointment: { slot: { doctor: { user: { firstName: { contains: keyword, mode: 'insensitive' } } } } } },
-        { appointment: { slot: { doctor: { user: { lastName: { contains: keyword, mode: 'insensitive' } } } } } },
+        { appointment: { reference: { contains: keyword } } },
+        { appointment: { guestName: { contains: keyword } } },
+        { appointment: { guestPhone: { contains: keyword } } },
+        { appointment: { slot: { doctor: { user: { firstName: { contains: keyword } } } } } },
+        { appointment: { slot: { doctor: { user: { lastName: { contains: keyword } } } } } },
       ],
     });
   }

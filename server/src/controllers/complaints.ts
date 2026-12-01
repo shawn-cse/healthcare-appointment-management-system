@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import path from 'node:path';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
 import { managedDoctorIds } from '../services/access.js';
@@ -96,13 +96,13 @@ export async function listComplaints(req: Request, res: Response): Promise<void>
     if (q) {
       filters.push({
         OR: [
-          { ticketCode: { contains: q, mode: 'insensitive' } },
-          { subject: { contains: q, mode: 'insensitive' } },
-          { message: { contains: q, mode: 'insensitive' } },
-          { patient: { firstName: { contains: q, mode: 'insensitive' } } },
-          { patient: { lastName: { contains: q, mode: 'insensitive' } } },
-          { patient: { phone: { contains: q, mode: 'insensitive' } } },
-          { appointment: { reference: { contains: q, mode: 'insensitive' } } },
+          { ticketCode: { contains: q } },
+          { subject: { contains: q } },
+          { message: { contains: q } },
+          { patient: { firstName: { contains: q } } },
+          { patient: { lastName: { contains: q } } },
+          { patient: { phone: { contains: q } } },
+          { appointment: { reference: { contains: q } } },
         ],
       });
     }
@@ -251,9 +251,8 @@ export async function createComplaint(req: Request, res: Response): Promise<void
     ? toRelativeMediaPath('complaints/patient', req.file.filename)
     : null;
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await runWriteTx(() => prisma.$transaction(async (tx) => {
     if (appointmentId) {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`complaint:${user.id}:${appointmentId}:${category}`}, 0))`;
       const open = await tx.complaint.findFirst({ where: { patientId: user.id, appointmentId, category, subject, message, status: { in: ['submitted', 'reviewing', 'approved'] } }, include: complaintInclude });
       if (open) return open;
     }
@@ -270,7 +269,6 @@ export async function createComplaint(req: Request, res: Response): Promise<void
       response: '',
     }, include: complaintInclude });
     if (category === 'refund_request' && appointmentId) {
-      await tx.$queryRaw`SELECT id FROM hospital_appointment WHERE id = ${appointmentId} FOR UPDATE`;
       const appt = await tx.appointment.findUniqueOrThrow({ where: { id: appointmentId } });
       const original = await tx.paymentTransaction.findFirst({ where: { appointmentId, kind: 'charge', status: 'verified' } });
       if (original && ['paid', 'refund_pending'].includes(appt.paymentStatus)) {
@@ -285,7 +283,7 @@ export async function createComplaint(req: Request, res: Response): Promise<void
     }
     await logAudit(user, 'complaint.submitted', Number(ticket.id), ticket.ticketCode, tx);
     return ticket;
-  });
+  }));
   const serialized = serializeComplaint(created);
   res.status(201).json({
     complaint: serialized,

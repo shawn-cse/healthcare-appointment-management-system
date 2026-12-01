@@ -26,27 +26,35 @@ function makeDjangoPbkdf2Hash(password: string): string {
 }
 
 async function resetTestDb() {
-  await prisma.$executeRawUnsafe(`
-    TRUNCATE TABLE
-      hospital_auditevent,
-      hospital_complaintmessage,
-      hospital_complaint,
-      hospital_refundrequest,
-      hospital_paymenttransaction,
-      hospital_appointment,
-      hospital_appointmentslot,
-      hospital_weeklyavailability,
-      hospital_doctorprofile_receptionists,
-      hospital_doctorprofile,
-      hospital_chamber,
-      hospital_department,
-      hospital_hospitalpolicy,
-      hospital_user
-    RESTART IDENTITY CASCADE
-  `);
+  await prisma.$executeRawUnsafe('PRAGMA foreign_keys = OFF');
+  try {
+    const tables = [
+      'hospital_auditevent',
+      'hospital_complaintmessage',
+      'hospital_complaint',
+      'hospital_refundrequest',
+      'hospital_paymenttransaction',
+      'hospital_appointment',
+      'hospital_appointmentslot',
+      'hospital_weeklyavailability',
+      'hospital_doctorprofile_receptionists',
+      'hospital_doctorprofile',
+      'hospital_chamber',
+      'hospital_department',
+      'hospital_hospitalpolicy',
+      'hospital_phonechallenge',
+      'hospital_user',
+    ];
+    for (const table of tables) {
+      await prisma.$executeRawUnsafe(`DELETE FROM "${table}"`);
+    }
+    await prisma.$executeRawUnsafe(`DELETE FROM sqlite_sequence`);
+  } finally {
+    await prisma.$executeRawUnsafe('PRAGMA foreign_keys = ON');
+  }
 }
 
-describe('Green Hospital TypeScript + PostgreSQL Integration Suite', () => {
+describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
   let deptId: bigint;
   let adminUser: Awaited<ReturnType<typeof prisma.user.create>>;
   let doctorUser: Awaited<ReturnType<typeof prisma.user.create>>;

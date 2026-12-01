@@ -1,8 +1,15 @@
 import type { Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
+import {
+  findDepartmentIdByNameCI,
+  findDoctorUserIdsByFirstNameExactAndLastContainsCI,
+  findDoctorUserIdsByFullNameCI,
+  findDoctorUserIdsBySingleNameCI,
+  findDoctorUserIdsByUsernameVariantsCI,
+} from '../utils/sqlite.js';
 import { doctorAllowed, managedDoctorIds } from '../services/access.js';
 import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, materializeWeekly, validateSlotForBooking } from '../services/appointments.js';
 import { logAudit } from '../services/audit.js';
@@ -132,13 +139,13 @@ export async function doctorDirectory(req: Request, res: Response): Promise<void
     ...(q
       ? {
           OR: [
-            { user: { firstName: { contains: q, mode: 'insensitive' } } },
-            { user: { lastName: { contains: q, mode: 'insensitive' } } },
-            { department: { name: { contains: q, mode: 'insensitive' } } },
-            { qualifications: { contains: q, mode: 'insensitive' } },
-            { designation: { contains: q, mode: 'insensitive' } },
-            { institute: { contains: q, mode: 'insensitive' } },
-            { roomNumber: { contains: q, mode: 'insensitive' } },
+            { user: { firstName: { contains: q } } },
+            { user: { lastName: { contains: q } } },
+            { department: { name: { contains: q } } },
+            { qualifications: { contains: q } },
+            { designation: { contains: q } },
+            { institute: { contains: q } },
+            { roomNumber: { contains: q } },
           ],
         }
       : {}),
@@ -190,63 +197,55 @@ async function resolveDoctor(identifier: string) {
   const dot = clean.replace(/[-_]/g, '.');
   const dash = clean.replace(/[._]/g, '-');
 
-  const byUsername = await prisma.doctorProfile.findFirst({
-    where: {
-      user: {
-        isActive: true,
-        OR: [
-          { username: { equals: clean, mode: 'insensitive' } },
-          { username: { equals: dot, mode: 'insensitive' } },
-          { username: { equals: dash, mode: 'insensitive' } },
-        ],
-      },
-    },
-    include: doctorInclude,
-  });
-  if (byUsername) return byUsername;
+  const usernameIds = await findDoctorUserIdsByUsernameVariantsCI([clean, dot, dash]);
+  if (usernameIds.length > 0) {
+    const byUsername = await prisma.doctorProfile.findFirst({
+      where: { userId: { in: usernameIds }, user: { isActive: true } },
+      include: doctorInclude,
+    });
+    if (byUsername) return byUsername;
+  }
 
   const parts = dash.split('-').filter(Boolean);
   if (parts.length >= 2) {
     const first = parts[0];
     const last = parts.slice(1).join(' ');
-    const exactFull = await prisma.doctorProfile.findFirst({
-      where: {
-        user: {
-          isActive: true,
-          firstName: { equals: first, mode: 'insensitive' },
-          lastName: { equals: last, mode: 'insensitive' },
-        },
-      },
-      include: doctorInclude,
-    });
-    if (exactFull) return exactFull;
+    const fullIds = await findDoctorUserIdsByFullNameCI(first, last);
+    if (fullIds.length > 0) {
+      const exactFull = await prisma.doctorProfile.findFirst({
+        where: { userId: { in: fullIds }, user: { isActive: true } },
+        include: doctorInclude,
+      });
+      if (exactFull) return exactFull;
+    }
 
-    const partialFull = await prisma.doctorProfile.findFirst({
-      where: {
-        user: {
-          isActive: true,
-          firstName: { equals: first, mode: 'insensitive' },
-          lastName: { contains: parts[parts.length - 1], mode: 'insensitive' },
-        },
-      },
-      include: doctorInclude,
-    });
-    if (partialFull) return partialFull;
+    const partialIds = await findDoctorUserIdsByFirstNameExactAndLastContainsCI(first, parts[parts.length - 1]);
+    if (partialIds.length > 0) {
+      const partialFull = await prisma.doctorProfile.findFirst({
+        where: { userId: { in: partialIds }, user: { isActive: true } },
+        include: doctorInclude,
+      });
+      if (partialFull) return partialFull;
+    }
   }
 
-  const firstMatches = await prisma.doctorProfile.findMany({
-    where: { user: { isActive: true, firstName: { equals: clean, mode: 'insensitive' } } },
-    include: doctorInclude,
-    take: 2,
-  });
-  if (firstMatches.length === 1) return firstMatches[0];
+  const firstIds = await findDoctorUserIdsBySingleNameCI(clean, 'first_name');
+  if (firstIds.length === 1) {
+    const match = await prisma.doctorProfile.findFirst({
+      where: { userId: firstIds[0], user: { isActive: true } },
+      include: doctorInclude,
+    });
+    if (match) return match;
+  }
 
-  const lastMatches = await prisma.doctorProfile.findMany({
-    where: { user: { isActive: true, lastName: { equals: clean, mode: 'insensitive' } } },
-    include: doctorInclude,
-    take: 2,
-  });
-  if (lastMatches.length === 1) return lastMatches[0];
+  const lastIds = await findDoctorUserIdsBySingleNameCI(clean, 'last_name');
+  if (lastIds.length === 1) {
+    const match = await prisma.doctorProfile.findFirst({
+      where: { userId: lastIds[0], user: { isActive: true } },
+      include: doctorInclude,
+    });
+    if (match) return match;
+  }
 
   return null;
 }
@@ -464,10 +463,9 @@ export async function createDepartment(req: Request, res: Response): Promise<voi
   const icon = String(req.body?.icon || 'heart-pulse').trim().slice(0, 32);
 
   if (!name) throw new HttpError(400, 'Department name is required.');
-  const existing = await prisma.department.findFirst({
-    where: { name: { equals: name, mode: 'insensitive' } },
-  });
-  if (existing) throw new HttpError(400, `Department "${name}" already exists.`);
+  if (await findDepartmentIdByNameCI(name)) {
+    throw new HttpError(400, `Department "${name}" already exists.`);
+  }
 
   const dept = await prisma.department.create({
     data: { name, slug: slugify(name), description, icon, isActive: true },
@@ -488,10 +486,9 @@ export async function updateDepartment(req: Request, res: Response): Promise<voi
   const description = String(req.body?.description || '').trim().slice(0, 255);
   if (!name) throw new HttpError(400, 'Department name is required.');
 
-  const dup = await prisma.department.findFirst({
-    where: { NOT: { id }, name: { equals: name, mode: 'insensitive' } },
-  });
-  if (dup) throw new HttpError(400, `Department "${name}" already exists.`);
+  if (await findDepartmentIdByNameCI(name, id)) {
+    throw new HttpError(400, `Department "${name}" already exists.`);
+  }
 
   const updated = await prisma.department.update({
     where: { id },
@@ -547,10 +544,10 @@ export async function listChambers(req: Request, res: Response): Promise<void> {
     where: q
       ? {
           OR: [
-            { roomNumber: { contains: q, mode: 'insensitive' } },
-            { description: { contains: q, mode: 'insensitive' } },
-            { building: { contains: q, mode: 'insensitive' } },
-            { name: { contains: q, mode: 'insensitive' } },
+            { roomNumber: { contains: q } },
+            { description: { contains: q } },
+            { building: { contains: q } },
+            { name: { contains: q } },
           ],
         }
       : {},
@@ -749,10 +746,8 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
   }
 
   const weeklyId = req.params.id && /^\d+$/.test(req.params.id) ? BigInt(req.params.id) : null;
-  const result = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_doctorprofile WHERE id = ${doctor.id} FOR UPDATE`;
+  const result = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const currentDoctor = await tx.doctorProfile.findUniqueOrThrow({ where: { id: doctor.id } });
-    if (currentDoctor.chamberId) await tx.$queryRaw`SELECT id FROM hospital_chamber WHERE id = ${currentDoctor.chamberId} FOR UPDATE`;
     const conflict = await tx.weeklyAvailability.findFirst({ where: { doctorId, weekday, active: true, startTime: { lt: endTime }, endTime: { gt: startTime }, ...(weeklyId ? { id: { not: weeklyId } } : {}) } });
     if (conflict) throw new HttpError(409, 'This period overlaps another consultation period for the doctor.');
     if (active) {
@@ -812,7 +807,7 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
       tx
     );
     return { saved, published };
-  });
+  }));
 
   res.status(weeklyId ? 200 : 201).json({
     weekly: serializeWeekly(result.saved),
@@ -832,8 +827,7 @@ export async function deleteWeekly(req: Request, res: Response): Promise<void> {
     throw new HttpError(403, 'Not authorized.');
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_doctorprofile WHERE id = ${obj.doctorId} FOR UPDATE`;
+  await runWriteTx(() => prisma.$transaction(async (tx) => {
     const today = localTodayDate();
     const slots = await tx.appointmentSlot.findMany({
       where: { templateId: obj.id, date: { gte: today } },
@@ -852,7 +846,7 @@ export async function deleteWeekly(req: Request, res: Response): Promise<void> {
     }
     await tx.weeklyAvailability.delete({ where: { id: obj.id } });
     await logAudit(req.user, 'schedule.weekly_removed', Number(id), '', tx);
-  });
+  }));
 
   res.json({
     message: 'Recurring schedule removed. Existing bookings were retained and their slots closed.',

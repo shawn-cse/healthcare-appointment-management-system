@@ -507,81 +507,81 @@ function buildAuditFilter(req: Request): Prisma.AuditEventWhereInput {
   if (q) {
     filters.push({
       OR: [
-        { action: { contains: q, mode: 'insensitive' } },
-        { target: { contains: q, mode: 'insensitive' } },
-        { detail: { contains: q, mode: 'insensitive' } },
-        { actor: { firstName: { contains: q, mode: 'insensitive' } } },
-        { actor: { lastName: { contains: q, mode: 'insensitive' } } },
-        { actor: { username: { contains: q, mode: 'insensitive' } } },
+        { action: { contains: q } },
+        { target: { contains: q } },
+        { detail: { contains: q } },
+        { actor: { firstName: { contains: q } } },
+        { actor: { lastName: { contains: q } } },
+        { actor: { username: { contains: q } } },
       ],
     });
   }
 
   const category = String(req.query.category || 'all').trim().toLowerCase();
   if (category === 'bookings' || category === 'booking') {
-    filters.push({ action: { startsWith: 'appointment', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'appointment' } });
   } else if (category === 'payments') {
-    filters.push({ action: { startsWith: 'payment', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'payment' } });
   } else if (category === 'refunds') {
-    filters.push({ action: { startsWith: 'refund', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'refund' } });
   } else if (category === 'finance') {
     filters.push({
       OR: [
-        { action: { startsWith: 'payment', mode: 'insensitive' } },
-        { action: { startsWith: 'refund', mode: 'insensitive' } },
+        { action: { startsWith: 'payment' } },
+        { action: { startsWith: 'refund' } },
       ],
     });
   } else if (category === 'schedules' || category === 'schedule') {
     filters.push({
       OR: [
-        { action: { startsWith: 'schedule', mode: 'insensitive' } },
-        { action: { startsWith: 'slot', mode: 'insensitive' } },
+        { action: { startsWith: 'schedule' } },
+        { action: { startsWith: 'slot' } },
       ],
     });
   } else if (category === 'staff') {
     filters.push({
       OR: [
-        { action: { startsWith: 'staff', mode: 'insensitive' } },
-        { action: { startsWith: 'doctor', mode: 'insensitive' } },
+        { action: { startsWith: 'staff' } },
+        { action: { startsWith: 'doctor' } },
       ],
     });
   } else if (category === 'patients') {
     filters.push({
       OR: [
-        { action: { startsWith: 'patient', mode: 'insensitive' } },
-        { action: { startsWith: 'profile', mode: 'insensitive' } },
+        { action: { startsWith: 'patient' } },
+        { action: { startsWith: 'profile' } },
       ],
     });
   } else if (category === 'rooms') {
     filters.push({
       OR: [
-        { action: { startsWith: 'room', mode: 'insensitive' } },
-        { action: { startsWith: 'chamber', mode: 'insensitive' } },
+        { action: { startsWith: 'room' } },
+        { action: { startsWith: 'chamber' } },
       ],
     });
   } else if (category === 'departments') {
-    filters.push({ action: { startsWith: 'department', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'department' } });
   } else if (category === 'complaints') {
-    filters.push({ action: { startsWith: 'complaint', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'complaint' } });
   } else if (category === 'reports') {
-    filters.push({ action: { startsWith: 'report', mode: 'insensitive' } });
+    filters.push({ action: { startsWith: 'report' } });
   } else if (category === 'account') {
     filters.push({
       OR: [
-        { action: { startsWith: 'patient', mode: 'insensitive' } },
-        { action: { startsWith: 'staff', mode: 'insensitive' } },
-        { action: { startsWith: 'profile', mode: 'insensitive' } },
+        { action: { startsWith: 'patient' } },
+        { action: { startsWith: 'staff' } },
+        { action: { startsWith: 'profile' } },
       ],
     });
   } else if (category === 'management') {
     filters.push({
       OR: [
-        { action: { startsWith: 'chamber', mode: 'insensitive' } },
-        { action: { startsWith: 'room', mode: 'insensitive' } },
-        { action: { startsWith: 'department', mode: 'insensitive' } },
-        { action: { startsWith: 'hospital', mode: 'insensitive' } },
-        { action: { startsWith: 'doctor', mode: 'insensitive' } },
-        { action: { startsWith: 'complaint', mode: 'insensitive' } },
+        { action: { startsWith: 'chamber' } },
+        { action: { startsWith: 'room' } },
+        { action: { startsWith: 'department' } },
+        { action: { startsWith: 'hospital' } },
+        { action: { startsWith: 'doctor' } },
+        { action: { startsWith: 'complaint' } },
       ],
     });
   }
@@ -640,12 +640,12 @@ export async function auditLog(req: Request, res: Response): Promise<void> {
       ...(limit ? { skip: (page - 1) * limit, take: limit } : {}),
     }),
     prisma.auditEvent.count(),
-    prisma.auditEvent.count({ where: { action: { startsWith: 'appointment', mode: 'insensitive' } } }),
+    prisma.auditEvent.count({ where: { action: { startsWith: 'appointment' } } }),
     prisma.auditEvent.count({
       where: {
         OR: [
-          { action: { startsWith: 'payment', mode: 'insensitive' } },
-          { action: { startsWith: 'refund', mode: 'insensitive' } },
+          { action: { startsWith: 'payment' } },
+          { action: { startsWith: 'refund' } },
         ],
       },
     }),

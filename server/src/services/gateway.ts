@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
 import { acceptsPayment, settleMonthlyCommission } from './appointments.js';
@@ -37,8 +37,7 @@ export async function initializeGatewayPayment(appointmentId: bigint): Promise<s
   const credentials = gatewayKeys();
   if (!gatewayHttpsReady()) throw new HttpError(400, 'Online payments require a public HTTPS callback URL.');
   const txnId = 'GH' + crypto.randomUUID().replace(/-/g, '').slice(0, 25).toUpperCase();
-  const { appt, txn } = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM hospital_appointment WHERE id = ${appointmentId} FOR UPDATE`;
+  const { appt, txn } = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const appt = await tx.appointment.findUnique({ where: { id: appointmentId }, include: { patient: true } });
     if (!appt) throw new HttpError(404, 'Appointment not found.');
     if (appt.paymentMethod !== 'online' || !acceptsPayment(appt.acceptedPaymentMethods, 'online')) throw new HttpError(400, 'Select online payment before starting checkout.');
@@ -61,7 +60,7 @@ export async function initializeGatewayPayment(appointmentId: bigint): Promise<s
     }
     const txn = await tx.paymentTransaction.create({ data: { appointmentId, kind: 'charge', method: 'online', status: 'initiated', amount: appt.fee, externalId: txnId } });
     return { appt, txn };
-  });
+  }));
   if (txn.checkoutUrl) return txn.checkoutUrl;
   const fee = Number(appt.fee);
 
@@ -170,20 +169,14 @@ export async function verifyGatewayCallback(validationId: string) {
   }
 
   const txnId = response.tran_id || '';
-  return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: bigint }>>`
-      SELECT id FROM hospital_paymenttransaction
-      WHERE external_id = ${txnId} AND kind = 'charge' AND method = 'online'
-      FOR UPDATE
-    `;
-    if (!locked.length) {
+  return runWriteTx(() => prisma.$transaction(async (tx) => {
+    const txn = await tx.paymentTransaction.findFirst({
+      where: { externalId: txnId, kind: 'charge', method: 'online' },
+    });
+    if (!txn) {
       throw new HttpError(400, 'Unknown transaction.');
     }
 
-    const txn = await tx.paymentTransaction.findUniqueOrThrow({ where: { id: locked[0].id } });
-    await tx.$queryRaw`
-      SELECT id FROM hospital_appointment WHERE id = ${txn.appointmentId} FOR UPDATE
-    `;
     const appt = await tx.appointment.findUniqueOrThrow({ where: { id: txn.appointmentId }, include: { slot: { select: { doctorId: true } } } });
 
     if (Number(response.amount || 0) !== Number(txn.amount) || Number(txn.amount) !== Number(appt.fee)) {
@@ -245,7 +238,7 @@ export async function verifyGatewayCallback(validationId: string) {
 
     await logAudit(null, 'payment.gateway_verified', appt.reference, txnId, tx);
     return updated;
-  });
+  }));
 }
 
 export async function gatewayRefund(

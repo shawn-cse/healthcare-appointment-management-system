@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { signToken } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { logAudit } from '../services/audit.js';
@@ -11,6 +11,12 @@ import { parseIsoDate } from '../utils/dateTime.js';
 import { hashPassword, validatePasswordStrength, verifyPassword } from '../utils/password.js';
 import { toRelativeMediaPath } from '../utils/upload.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
+import {
+  findChamberIdByRoomNumberCI,
+  findUserIdsByLoginIdentifierCI,
+  userExistsByEmailCI,
+  userExistsByUsernameOrEmailOrPhoneCI,
+} from '../utils/sqlite.js';
 import { validateUsernameFormat } from '../utils/username.js';
 
 const profileInclude = { chamber: true, department: true, receptionists: { include: { user: true } } } as const;
@@ -67,11 +73,9 @@ export async function register(req: Request, res: Response): Promise<void> {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       throw new HttpError(400, 'Enter a valid email address.');
     }
-    const emailConflict = await prisma.user.findFirst({
-      where: { email: { equals: cleanEmail, mode: 'insensitive' } },
-      select: { id: true },
-    });
-    if (emailConflict) throw new HttpError(400, 'An account with this email already exists.');
+    if (await userExistsByEmailCI(cleanEmail)) {
+      throw new HttpError(400, 'An account with this email already exists.');
+    }
   }
 
   const phoneConflict = await prisma.user.findFirst({
@@ -89,17 +93,7 @@ export async function register(req: Request, res: Response): Promise<void> {
     if (finalUsername.length < 5) {
       throw new HttpError(400, 'Username must be at least 5 characters.');
     }
-    const conflict = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { username: { equals: finalUsername, mode: 'insensitive' } },
-          { phone: finalUsername },
-          { email: { equals: finalUsername, mode: 'insensitive' } },
-        ],
-      },
-      select: { id: true },
-    });
-    if (conflict) {
+    if (await userExistsByUsernameOrEmailOrPhoneCI(finalUsername)) {
       throw new HttpError(400, 'An account with this username, phone or email already exists.');
     }
   } else {
@@ -109,17 +103,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       .slice(0, 12) || 'patient';
     for (;;) {
       const candidate = `${slug}.${crypto.randomBytes(3).toString('hex')}`;
-      const conflict = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { username: { equals: candidate, mode: 'insensitive' } },
-            { phone: candidate },
-            { email: { equals: candidate, mode: 'insensitive' } },
-          ],
-        },
-        select: { id: true },
-      });
-      if (!conflict) {
+      if (!(await userExistsByUsernameOrEmailOrPhoneCI(candidate))) {
         finalUsername = candidate;
         break;
       }
@@ -194,17 +178,14 @@ export async function login(req: Request, res: Response): Promise<void> {
     throw new HttpError(400, 'Incorrect login details. Please verify your credentials and try again.');
   }
 
-  const rawMatches = await prisma.user.findMany({
-    where: {
-      OR: [
-        { username: { equals: identifier, mode: 'insensitive' } },
-        { phone: normalizePhone(identifier) },
-        { email: { equals: identifier, mode: 'insensitive' } },
-      ],
-    },
-    include: { chamber: true },
-    take: 5,
-  });
+  const matchingIds = await findUserIdsByLoginIdentifierCI(identifier, normalizePhone(identifier));
+  const rawMatches = matchingIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: matchingIds } },
+        include: { chamber: true },
+        take: 5,
+      })
+    : [];
 
   // If multiple accounts share a clinic phone, scope to selected login portal cleanly
   const matches =
@@ -305,19 +286,7 @@ export async function checkUsername(req: Request, res: Response): Promise<void> 
   }
 
   const excludeId = /^\d+$/.test(excludeIdRaw) ? BigInt(excludeIdRaw) : undefined;
-  const conflict = await prisma.user.findFirst({
-    where: {
-      ...(excludeId ? { NOT: { id: excludeId } } : {}),
-      OR: [
-        { username: { equals: username, mode: 'insensitive' } },
-        { phone: username },
-        { email: { equals: username, mode: 'insensitive' } },
-      ],
-    },
-    select: { id: true },
-  });
-
-  if (conflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(username, excludeId)) {
     res.json({
       valid: false,
       status: 'conflict',
@@ -345,17 +314,7 @@ export async function checkEmail(req: Request, res: Response): Promise<void> {
     return;
   }
   const excludeId = /^\d+$/.test(excludeIdRaw) ? BigInt(excludeIdRaw) : undefined;
-  const conflict = await prisma.user.findFirst({
-    where: {
-      ...(excludeId ? { NOT: { id: excludeId } } : {}),
-      OR: [
-        { email: { equals: email, mode: 'insensitive' } },
-        { username: { equals: email, mode: 'insensitive' } },
-      ],
-    },
-    select: { id: true },
-  });
-  if (conflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(email, excludeId)) {
     res.json({
       valid: false,
       status: 'conflict',
@@ -450,27 +409,14 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
     throw new HttpError(400, 'Date of birth is required.');
   }
 
-  const usernameConflict = await prisma.user.findFirst({
-    where: {
-      NOT: { id: user.id },
-      OR: [
-        { username: { equals: username, mode: 'insensitive' } },
-        { phone: username },
-        { email: { equals: username, mode: 'insensitive' } },
-      ],
-    },
-    select: { id: true },
-  });
-  if (usernameConflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(username, user.id)) {
     throw new HttpError(400, 'This username conflicts with another account identifier.');
   }
 
   if (email) {
-    const emailConflict = await prisma.user.findFirst({
-      where: { NOT: { id: user.id }, email: { equals: email, mode: 'insensitive' } },
-      select: { id: true },
-    });
-    if (emailConflict) throw new HttpError(400, 'An account with this email already exists.');
+    if (await userExistsByEmailCI(email, user.id)) {
+      throw new HttpError(400, 'An account with this email already exists.');
+    }
   }
 
   if (user.role === 'patient' && phone) {
@@ -483,17 +429,14 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
 
   const avatarRel = req.file ? toRelativeMediaPath('profiles', req.file.filename) : undefined;
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await runWriteTx(() => prisma.$transaction(async (tx) => {
     let syncedChamberId: bigint | null | undefined = undefined;
     if (user.role === 'admin' && body.room_number !== undefined) {
       const rVal = body.room_number.trim();
       if (!rVal) {
         syncedChamberId = null;
       } else {
-        const ch = await tx.chamber.findFirst({
-          where: { roomNumber: { equals: rVal, mode: 'insensitive' } },
-        });
-        syncedChamberId = ch ? ch.id : null;
+        syncedChamberId = await findChamberIdByRoomNumberCI(rVal, tx);
       }
     }
 
@@ -537,7 +480,7 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
 
     await logAudit(u, 'profile.updated', Number(u.id), '', tx);
     return u;
-  });
+  }));
 
   const doctorProfile =
     updated.role === 'doctor'

@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { prisma, runWriteTx } from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
 import { doctorAllowed } from '../services/access.js';
 import { materializeWeekly } from '../services/appointments.js';
@@ -16,6 +16,7 @@ import {
 import { localTodayDate, parseIsoDate, parseTimeStr, timeToHm } from '../utils/dateTime.js';
 import { hashPassword, validatePasswordStrength } from '../utils/password.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
+import { userExistsByUsernameOrEmailOrPhoneCI } from '../utils/sqlite.js';
 import { toRelativeMediaPath } from '../utils/upload.js';
 import { validateUsernameFormat } from '../utils/username.js';
 
@@ -150,18 +151,18 @@ export async function listStaff(req: Request, res: Response): Promise<void> {
   if (q) {
     filters.push({
       OR: [
-        { username: { contains: q, mode: 'insensitive' } },
-        ...(req.user?.role === 'admin' ? [{ email: { contains: q, mode: 'insensitive' as const } }] : []),
-        { phone: { contains: q, mode: 'insensitive' } },
-        { firstName: { contains: q, mode: 'insensitive' } },
-        { lastName: { contains: q, mode: 'insensitive' } },
-        { chamber: { roomNumber: { contains: q, mode: 'insensitive' } } },
-        { doctorProfile: { department: { name: { contains: q, mode: 'insensitive' } } } },
-        { doctorProfile: { designation: { contains: q, mode: 'insensitive' } } },
-        { doctorProfile: { qualifications: { contains: q, mode: 'insensitive' } } },
-        { doctorProfile: { chamber: { name: { contains: q, mode: 'insensitive' } } } },
-        { doctorProfile: { chamber: { building: { contains: q, mode: 'insensitive' } } } },
-        { doctorProfile: { roomNumber: { contains: q, mode: 'insensitive' } } },
+        { username: { contains: q } },
+        ...(req.user?.role === 'admin' ? [{ email: { contains: q } }] : []),
+        { phone: { contains: q } },
+        { firstName: { contains: q } },
+        { lastName: { contains: q } },
+        { chamber: { roomNumber: { contains: q } } },
+        { doctorProfile: { department: { name: { contains: q } } } },
+        { doctorProfile: { designation: { contains: q } } },
+        { doctorProfile: { qualifications: { contains: q } } },
+        { doctorProfile: { chamber: { name: { contains: q } } } },
+        { doctorProfile: { chamber: { building: { contains: q } } } },
+        { doctorProfile: { roomNumber: { contains: q } } },
       ],
     });
   }
@@ -357,28 +358,11 @@ export async function createStaff(req: Request, res: Response): Promise<void> {
     throw new HttpError(400, 'Date of birth and BMDC registration number are required for doctors.');
   }
 
-  const usernameConflict = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { username: { equals: username, mode: 'insensitive' } },
-        { phone: username },
-        { email: { equals: username, mode: 'insensitive' } },
-      ],
-    },
-  });
-  if (usernameConflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(username)) {
     throw new HttpError(400, 'This username conflicts with another account identifier.');
   }
 
-  const emailConflict = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { email: { equals: email, mode: 'insensitive' } },
-        { username: { equals: email, mode: 'insensitive' } },
-      ],
-    },
-  });
-  if (emailConflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(email)) {
     throw new HttpError(400, 'This email address is already associated with an account.');
   }
 
@@ -494,7 +478,7 @@ export async function createStaff(req: Request, res: Response): Promise<void> {
 
     await logAudit(req.user, 'staff.saved', Number(user.id), user.role, tx);
     return user;
-  });
+  }));
 
   res.status(201).json({
     user: serializeUser(created),
@@ -560,30 +544,11 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
     if (role === 'doctor' && member.dob && !dobDate) throw new HttpError(400, 'Date of birth is required for doctors.');
   }
 
-  const usernameConflict = await prisma.user.findFirst({
-    where: {
-      NOT: { id },
-      OR: [
-        { username: { equals: username, mode: 'insensitive' } },
-        { phone: username },
-        { email: { equals: username, mode: 'insensitive' } },
-      ],
-    },
-  });
-  if (usernameConflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(username, id)) {
     throw new HttpError(400, 'This username conflicts with another account identifier.');
   }
 
-  const emailConflict = await prisma.user.findFirst({
-    where: {
-      NOT: { id },
-      OR: [
-        { email: { equals: email, mode: 'insensitive' } },
-        { username: { equals: email, mode: 'insensitive' } },
-      ],
-    },
-  });
-  if (emailConflict) {
+  if (await userExistsByUsernameOrEmailOrPhoneCI(email, id)) {
     throw new HttpError(400, 'This email address is already associated with an account.');
   }
 
@@ -601,7 +566,7 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
   );
   const parsedSched = parseScheduleInputs(body);
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const user = await tx.user.update({
       where: { id },
       data: {
@@ -627,7 +592,6 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
     });
 
     if (user.role === 'doctor' && member.doctorProfile) {
-      await tx.$queryRaw`SELECT id FROM hospital_doctorprofile WHERE id = ${member.doctorProfile.id} FOR UPDATE`;
       const doc = await tx.doctorProfile.findUniqueOrThrow({ where: { id: member.doctorProfile.id }, include: { weekly: true } });
       const targetChamberId = chamberRes.provided ? chamberRes.chamber?.id ?? null : doc.chamberId;
 
@@ -716,7 +680,6 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
         const removed = existing.filter((r) => !requested.has(key(r))).map((r) => r.id);
         if (removed.length) {
           const today = localTodayDate();
-          await tx.$queryRaw`SELECT id FROM hospital_appointmentslot WHERE template_id IN (${Prisma.join(removed)}) AND date >= ${today}::date FOR UPDATE`;
           const affected = { templateId: { in: removed }, date: { gte: today } };
           await tx.appointmentSlot.deleteMany({ where: { ...affected, appointments: { none: {} } } });
           await tx.appointmentSlot.updateMany({ where: affected, data: { isOpen: false } });
@@ -744,7 +707,7 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
 
     await logAudit(req.user, 'staff.saved', Number(user.id), user.role, tx);
     return user;
-  });
+  }));
 
   res.json({
     user: serializeUser(updated),

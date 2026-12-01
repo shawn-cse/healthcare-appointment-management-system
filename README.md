@@ -1,6 +1,6 @@
 # Green Hospital — Clinical Appointment & Management System
 
-Green Hospital is a self-hosted, web-based hospital appointment and management platform for specialist consultations, chamber and room scheduling, front desk booking, payments and refunds, complaints and support, and patient portal services.
+Green Hospital is a self-hosted, web-based hospital appointment and management platform built with **TypeScript, React, Vite, Express, Prisma, and SQLite**. It supports specialist consultations, chamber and room scheduling, front desk booking, cash and online SSLCommerz payments, refunds, complaints and support, audit logs, and patient portal workflows without Docker, WSL, or external database setup.
 
 ## Demo Credentials
 
@@ -11,130 +11,40 @@ Green Hospital is a self-hosted, web-based hospital appointment and management p
 | Receptionist | `shirin` | `shirin.reception@gmail.com` | `abc123` | Front desk booking & check-in |
 | Patient | `patient1` | `patient.amin1@gmail.com` | `abc123` | Patient portal & booking |
 
-## Docker Setup
+## Prerequisites
 
-1. Install VS Code.
-2. Install WSL:
+- **Node.js 22 LTS** (`>=22.0.0`)
+- **pnpm** (`>=9.0.0`)
 
-   ```powershell
-   wsl --install
-   ```
+*(No Docker, WSL, or separate PostgreSQL installation required. Works natively on Windows without administrator privileges.)*
 
-3. Restart your computer.
-4. Install Docker Desktop:
+## Quick Start
 
-   ```powershell
-   winget install -e --id Docker.DockerDesktop
-   ```
+Install dependencies (automatically configures `.env`, generates the Prisma Client, creates the persistent SQLite database at `server/data/green_hospital.db`, and seeds starter accounts when the database is empty):
 
-5. Launch Docker Desktop.
-
-## Start / Open Project
-
-Open project in VS Code and run:
-
-```powershell
-Copy-Item .env.example .env
+```bash
+pnpm install
 ```
 
-Build and start containers:
+Start the Express API and Vite frontend together:
 
-```powershell
-docker compose up -d --build
+```bash
+pnpm dev
 ```
 
-Seed demo data (for a fresh empty database):
+Open `http://localhost:8000` in your browser.
 
-```powershell
-docker compose exec -e SEED_STARTER_PASSWORD=abc123 api npm run seed
-```
-
-Open `http://localhost:8000`.
-
-## Close / Stop Project
-
-```powershell
-docker compose down
-```
+> Existing database records in `server/data/green_hospital.db` are preserved across restarts and subsequent `pnpm install` / `pnpm dev` runs.
 
 ## Essential Links
 
-- Web UI (Docker): `http://localhost:8000` (`Green_Hospital`)
-- API Health (Docker): `http://localhost:8000/health` (`Green_Hospital_API`)
-- Web UI (Without Docker): `http://localhost:5173`
-- API Health (Without Docker): `http://localhost:5000/health`
+- **Web UI:** `http://localhost:8000`
+- **API Server:** `http://localhost:5000`
+- **Health Check:** `http://localhost:8000/health` (or `http://localhost:5000/health`) — returns `{"status":"ok","db":"connected"}`
 
----
+## Useful Commands
 
-## Manual Setup (Without Docker)
-
-If you do not have Docker, run PostgreSQL, the Express API, and the Vite frontend directly on your machine:
-
-### 1. Install Prerequisites
-
-- Install **VS Code**, **Node.js (v20 or v22 LTS)**, and **PostgreSQL 16**:
-
-  ```powershell
-  winget install -e --id OpenJS.NodeJS.LTS
-  winget install -e --id PostgreSQL.PostgreSQL.16
-  ```
-
-### 2. Create the PostgreSQL Database
-
-Open SQL Shell (`psql`) as `postgres` and run:
-
-```sql
-CREATE USER green_user WITH PASSWORD 'change_this_database_password';
-CREATE DATABASE green_hospital OWNER green_user;
-```
-
-### 3. Configure `server/.env`
-
-Copy `.env.example` into `server\.env`:
-
-```powershell
-Copy-Item .env.example server\.env
-```
-
-Edit `server\.env` and update these values for local execution:
-
-```env
-DATABASE_HOST=localhost
-PUBLIC_BASE_URL=http://localhost:5173
-```
-
-*(Also ensure `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`, and `JWT_SECRET` match your local setup.)*
-
-### 4. Install & Start Backend (`server` — Terminal 1)
-
-```powershell
-cd server
-npm install
-npx prisma generate
-npm run seed
-npm run dev
-```
-
-*(Note: `npm run seed` is optional — omit it for a clean database; `npm run dev` initializes the PostgreSQL schema automatically on first run and starts the API on `http://localhost:5000`.)*
-
-### 5. Install & Start Frontend (`client` — Terminal 2)
-
-```powershell
-cd client
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173` (`vite` proxies `/api`, `/health`, `/media`, and `/payments` to `http://localhost:5000`).
-
-### 6. Optional Background Scheduler (`server` — Terminal 3)
-
-```powershell
-cd server
-npx tsx src/worker.ts
-```
-
-### 7. Verify & Stop
-
-- **Health Check:** Open `http://localhost:5000/health` (or `http://localhost:5173/health`) — returns `{"status":"ok","db":"connected"}`.
-- **Stop Servers:** Press `Ctrl + C` in each terminal.
+- **Run Integration Tests:** `pnpm test`
+- **Typecheck (API + Web):** `pnpm typecheck`
+- **Production Build:** `pnpm build`
+- **Close / Stop Servers:** Press `Ctrl + C` in the terminal
