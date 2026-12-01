@@ -439,7 +439,7 @@ export default function DoctorsPage() {
 
                       <div className="doctor-card-bottom">
                         <Link
-                          to={`/doctors/${d.profile_slug}#booking`}
+                          to={`/doctors/${d.profile_slug}/booking`}
                           state={{ returnTo }}
                           className="button button-primary button-full appt-action-btn"
                         >

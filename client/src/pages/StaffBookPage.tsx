@@ -41,6 +41,8 @@ export default function StaffBookPage() {
   const [slots, setSlots] = useState<SlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotId, setSlotId] = useState('');
+  const requestedSlot = doctorId === searchParams.get('doctor') && date === searchParams.get('date')
+    ? searchParams.get('slot') : null;
 
   const [phone, setPhone] = useState('');
   const [matchedPatient, setMatchedPatient] = useState<MatchedPatient | null>(null);
@@ -91,14 +93,16 @@ export default function StaffBookPage() {
     api.get<{ slots: SlotOption[] }>('/slots', { params: { doctor: doctorId, date }, signal: controller.signal })
       .then(({ data }) => {
         setSlots(data.slots);
-        setSlotId(data.slots.length === 1 ? String(data.slots[0].id) : '');
+        const selected = data.slots.find((slot) => String(slot.id) === requestedSlot)
+          ?? (data.slots.length === 1 ? data.slots[0] : undefined);
+        setSlotId(selected ? String(selected.id) : '');
       })
       .catch((err) => {
         if (!controller.signal.aborted) setSlotError(getApiErrorMessage(err, 'Could not load consultation times.'));
       })
       .finally(() => { if (!controller.signal.aborted) setSlotsLoading(false); });
     return () => controller.abort();
-  }, [doctorId, date]);
+  }, [doctorId, date, requestedSlot]);
 
   useEffect(() => {
     const clean = phone.trim();

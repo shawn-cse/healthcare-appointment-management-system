@@ -418,15 +418,15 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             className={`public-links ${navExpanded ? 'nav-expanded' : ''}`}
             id="public-navigation"
           >
-            <NavLink to="/" end className={({ isActive }) => (isActive && !location.hash ? 'is-nav-active' : '')} onClick={() => setNavExpanded(false)}>
+            <NavLink to="/" end className={({ isActive }) => (isActive ? 'is-nav-active' : '')} onClick={() => setNavExpanded(false)}>
               Home
             </NavLink>
             <NavLink to="/doctors" className={({ isActive }) => (isActive ? 'is-nav-active' : '')} onClick={() => setNavExpanded(false)}>
               Find Doctors
             </NavLink>
-            <Link to="/#care" onClick={() => setNavExpanded(false)}>
+            <NavLink to="/specialties" className={({ isActive }) => (isActive ? 'is-nav-active' : '')} onClick={() => setNavExpanded(false)}>
               Departments
-            </Link>
+            </NavLink>
             <NavLink to="/hospital-info" className={({ isActive }) => (isActive ? 'is-nav-active' : '')} onClick={() => setNavExpanded(false)}>
               Hospital Info
             </NavLink>
@@ -489,7 +489,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                   <Link to="/doctors">Find a Specialist Doctor</Link>
                 </li>
                 {!isHome && <li>
-                  <Link to="/#care">Medical Departments</Link>
+                  <Link to="/specialties">Medical Departments</Link>
                 </li>}
                 <li>
                   <Link to="/hospital-info">Hospital Info &amp; Policies</Link>

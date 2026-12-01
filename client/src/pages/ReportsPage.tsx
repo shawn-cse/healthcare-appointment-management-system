@@ -163,7 +163,7 @@ export default function ReportsPage() {
           else next.delete('kind');
           setParams(next);
         }}><option value="">All transactions</option><option value="charge">Payments</option><option value="refund">Refunds</option></select>} columns={[
-        { heading: 'Transaction', value: (item) => item.id, cell: (item) => <Link to={`/appointments/${item.appointment_id}#payment-${item.id}`}>{item.id}</Link> },
+        { heading: 'Transaction', value: (item) => item.id, cell: (item) => <Link to={`/appointments/${item.appointment_id}?transaction=${item.id}`}>{item.id}</Link> },
         { heading: 'Appointment', value: (item) => item.reference }, { heading: 'Doctor', value: (item) => item.doctor },
         { heading: 'Type', value: (item) => item.kind === 'refund' ? 'Refund' : 'Payment' },
         { heading: 'Method', value: (item) => item.method_display }, { heading: 'Transaction date', value: (item) => item.processed_at, cell: (item) => formatDateTime(item.processed_at) },

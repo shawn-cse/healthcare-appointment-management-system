@@ -35,9 +35,9 @@ export default function DoctorCard({ doctor, onBook, actionLabel = 'Register Boo
         </div>
       </div>
       <div className="doctor-card-bottom consultation-times">
-        <Link to={`${url}#weekly-schedule`} className="button button-outline">See Consultation Time</Link>
+        <Link to={url} className="button button-outline">See Consultation Time</Link>
         {onBook ? <button type="button" className="button button-primary" onClick={onBook}>{actionLabel}</button>
-          : <Link to={`${url}#booking`} className="button button-primary">Book Appointment</Link>}
+          : <Link to={`${url}/booking`} className="button button-primary">Book Appointment</Link>}
       </div>
     </article>
   );

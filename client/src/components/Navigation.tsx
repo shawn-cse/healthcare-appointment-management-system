@@ -3,9 +3,30 @@ import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-
 
 const scrollPositions = new Map<string, number>();
 
+export function canonicalPageUrl({ pathname, search, hash }: Pick<Location, 'pathname' | 'search' | 'hash'>) {
+  if (!hash) return null;
+  const path = pathname.replace(/^\/+/, '/').replace(/\/$/, '') || '/';
+  if (/^\/doctors\/[^/]+$/.test(path) && (hash === '#booking' || hash === '#weekly-schedule')) {
+    return `${path}/booking${search}`;
+  }
+  if (path === '/' && hash === '#care') return '/specialties';
+  if (path === '/hospital-info') {
+    if (hash === '#about-us') return '/about';
+    if (hash === '#hospital-policy') return '/policy';
+    if (hash === '#contact-us') return '/contact';
+  }
+  if (/^\/appointments\/\d+$/.test(path) && /^#payment-\d+$/.test(hash)) {
+    const params = new URLSearchParams(search);
+    params.set('transaction', hash.slice('#payment-'.length));
+    return `${path}?${params}`;
+  }
+  return pathname.replace(/^\/+/, '/') + search;
+}
+
 export function PageContent({ children }: { children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const previousPath = useRef<string>(null);
+  const pageMotion = useRef<Animation>(null);
   const { key, pathname } = useLocation();
   const action = useNavigationType();
 
@@ -15,14 +36,21 @@ export function PageContent({ children }: { children: ReactNode }) {
     return () => {
       window.history.scrollRestoration = original;
       previousPath.current = null;
+      pageMotion.current?.cancel();
     };
   }, []);
 
   useLayoutEffect(() => {
     const page = content.current!;
     const saved = action === 'POP' ? scrollPositions.get(key) : undefined;
+    const changedPage = previousPath.current !== pathname;
+    const shouldAnimate = changedPage && (previousPath.current !== null || action !== 'POP')
+      && window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
     let restoring = saved !== undefined;
-    if (previousPath.current !== pathname && !restoring) window.scrollTo({ top: 0, behavior: 'instant' });
+    if (changedPage) {
+      pageMotion.current?.cancel();
+      if (!restoring) window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     previousPath.current = pathname;
 
     function rememberScroll() {
@@ -33,19 +61,28 @@ export function PageContent({ children }: { children: ReactNode }) {
       if ((window.history.state?.key ?? 'default') === key) rememberScroll();
     }
 
-    const observer = new MutationObserver(restoreScroll);
-    function restoreScroll() {
-      // Restore positions only after async pages have rendered their full height.
-      if (saved === undefined || page.querySelector('.loading-screen')) return;
+    const observer = new MutationObserver(showPage);
+    function showPage() {
+      // Wait for the destination content before restoring scroll and starting its entrance.
+      if (page.querySelector('.loading-screen')) return;
       observer.disconnect();
-      window.scrollTo({ top: saved, behavior: 'instant' });
+      if (saved !== undefined) window.scrollTo({ top: saved, behavior: 'instant' });
       restoring = false;
       rememberScroll();
+      if (shouldAnimate) {
+        pageMotion.current = page.animate?.(
+          [
+            { opacity: 0, transform: 'translateY(10px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' },
+        ) ?? null;
+      }
     }
 
-    if (restoring) {
+    if (restoring || shouldAnimate) {
       observer.observe(page, { childList: true, subtree: true });
-      restoreScroll();
+      showPage();
     } else {
       rememberScroll();
     }

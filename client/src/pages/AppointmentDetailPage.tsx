@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatLongDate } from '../components/UI.tsx';
@@ -20,8 +20,8 @@ interface DetailResponse {
 
 export default function AppointmentDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { hash } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const transaction = searchParams.get('transaction');
   const { user } = useAuth();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
@@ -78,6 +78,13 @@ export default function AppointmentDetailPage() {
       .then(({ data }) => setRescheduleSlots(data.slots))
       .catch((err) => showToast(getApiErrorMessage(err, 'Could not load available times.'), 'error'));
   }, [newDate, data?.appointment.doctor.id, showToast]);
+
+  const loadedAppointment = data?.appointment.id;
+  useLayoutEffect(() => {
+    if (loadedAppointment === Number(id) && transaction && /^\d+$/.test(transaction)) {
+      document.getElementById(`payment-${transaction}`)?.scrollIntoView({ behavior: 'instant', block: 'center' });
+    }
+  }, [id, loadedAppointment, transaction]);
 
   if (!loading && (!data || data.appointment.id !== Number(id))) return <><p role="alert">Appointment not found.</p></>;
   if (!data || data.appointment.id !== Number(id)) {
@@ -523,7 +530,7 @@ export default function AppointmentDetailPage() {
               </thead>
               <tbody>
                 {ap.transactions.map((tx) => (
-                  <tr key={tx.id} id={`payment-${tx.id}`} data-scroll-block="center" className={hash === `#payment-${tx.id}` ? 'payment-row-highlight' : undefined}>
+                  <tr key={tx.id} id={`payment-${tx.id}`} className={transaction === String(tx.id) ? 'payment-row-highlight' : undefined}>
                     <td>{tx.kind_display}</td>
                     <td>{tx.method_display}</td>
                     <td>

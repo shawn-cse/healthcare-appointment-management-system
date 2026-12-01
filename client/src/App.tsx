@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppLayout, PublicLayout } from './components/Layout.tsx';
+import { canonicalPageUrl } from './components/Navigation.tsx';
 import { LoadingScreen } from './components/UI.tsx';
 import { useAuth } from './context/AuthContext.tsx';
 import type { UserRole } from './types/index.ts';
@@ -9,6 +10,7 @@ import BookPage from './pages/BookPage.tsx';
 import ComplaintNewPage from './pages/ComplaintNewPage.tsx';
 import ComplaintsPage, { ComplaintDetailPage } from './pages/ComplaintsPage.tsx';
 import DashboardPage from './pages/DashboardPage.tsx';
+import DoctorBookingPage from './pages/DoctorBookingPage.tsx';
 import DoctorDetailPage from './pages/DoctorDetailPage.tsx';
 import DoctorsPage from './pages/DoctorsPage.tsx';
 import HomePage from './pages/HomePage.tsx';
@@ -55,10 +57,12 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: React.R
 
 export default function App() {
   const { user } = useAuth();
+  const location = useLocation();
   const Layout = user ? AppLayout : PublicLayout;
+  const cleanUrl = canonicalPageUrl(location);
   return (
     <Layout>
-      <Suspense fallback={<LoadingScreen />}>
+      {cleanUrl ? <Navigate to={cleanUrl} state={location.state} replace /> : <Suspense fallback={<LoadingScreen />}>
         <Routes>
           {/* Public Portal */}
           <Route path="/" element={<HomePage />} />
@@ -67,10 +71,12 @@ export default function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/doctors" element={<DoctorsPage />} />
           <Route path="/doctors/:identifier" element={<DoctorDetailPage />} />
+          <Route path="/doctors/:identifier/booking" element={<DoctorBookingPage />} />
+          <Route path="/specialties" element={<HomePage specialtiesOnly />} />
           <Route path="/hospital-info" element={<HospitalInfoPage />} />
-          <Route path="/about" element={<Navigate to="/hospital-info#about-us" replace />} />
-          <Route path="/policy" element={<Navigate to="/hospital-info#hospital-policy" replace />} />
-          <Route path="/contact" element={<Navigate to="/hospital-info#contact-us" replace />} />
+          <Route path="/about" element={<HospitalInfoPage section="about" />} />
+          <Route path="/policy" element={<HospitalInfoPage section="policy" />} />
+          <Route path="/contact" element={<HospitalInfoPage section="contact" />} />
 
           {/* Authenticated Patient & Clinical Portal */}
           <Route
@@ -261,7 +267,7 @@ export default function App() {
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-      </Suspense>
+      </Suspense>}
     </Layout>
   );
 }

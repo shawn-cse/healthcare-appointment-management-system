@@ -43,13 +43,7 @@ pnpm dev
 
 ## Reopen or Rebuild
 
-Run `pnpm dev` whenever you reopen the project (all saved data persists in `server/data/green_hospital.db`), and press `Ctrl + C` to stop:
-
-```powershell
-pnpm dev
-```
-
-After changing code or dependencies, stop the server (`Ctrl + C`), rebuild, and start again:
+To reopen or rebuild after changes, stop any running server (`Ctrl + C`) and run (all saved data persists in `server/data/green_hospital.db`):
 
 ```powershell
 pnpm install

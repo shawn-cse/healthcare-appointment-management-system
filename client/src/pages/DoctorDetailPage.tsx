@@ -1,54 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import api from '../api/api.ts';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { useDoctorCatalog } from '../api/useDoctorCatalog.ts';
 import { Icon } from '../components/Icons.tsx';
 import { ReturnLink } from '../components/Navigation.tsx';
-import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
+import { LoadingScreen } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ProfessionalDetails } from '../components/DoctorCard.tsx';
-import type { AppointmentSlot, Doctor, WeeklyAvailability } from '../types/index.ts';
 
 export default function DoctorDetailPage() {
-  const { identifier } = useParams<{ identifier: string }>();
-  const { pathname, search, hash, state } = useLocation();
-  const navigate = useNavigate();
+  const { identifier = '' } = useParams();
+  const { pathname, search } = useLocation();
   const { user } = useAuth();
-  const selectedDate = new URLSearchParams(search).get('date') || '';
-  const returnTo = pathname + search + '#booking';
-  const [slots, setSlots] = useState<AppointmentSlot[]>([]);
-  const [doctor, setDoctor] = useState<Doctor | null>(null);
-  const [weeklySchedules, setWeeklySchedules] = useState<WeeklyAvailability[]>([]);
-  const [loadedIdentifier, setLoadedIdentifier] = useState<string>();
-  const loading = loadedIdentifier !== identifier;
-  const [gatewayEnabled, setGatewayEnabled] = useState(false);
-  const [notFound, setNotFound] = useState(false);
+  const result = useDoctorCatalog(identifier);
+  const doctor = result?.data?.doctor;
+  const weeklySchedules = result?.data?.weekly_schedules ?? [];
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setNotFound(false);
-    api
-      .get<{ doctor: Doctor; weekly_schedules: WeeklyAvailability[]; upcoming_slots: AppointmentSlot[]; gateway_enabled: boolean }>(
-        `/catalog/doctors/${identifier}`, { signal: controller.signal }
-      )
-      .then((res) => {
-        setDoctor(res.data.doctor);
-        setGatewayEnabled(res.data.gateway_enabled);
-        setSlots(res.data.upcoming_slots.filter((slot) => slot.booking_open));
-        setWeeklySchedules(res.data.weekly_schedules || []);
-      })
-      .catch(() => { if (!controller.signal.aborted) setNotFound(true); })
-      .finally(() => { if (!controller.signal.aborted) setLoadedIdentifier(identifier); });
-    return () => controller.abort();
-  }, [identifier]);
-
-  function selectDate(date: string) {
-    const params = new URLSearchParams(search);
-    if (date) params.set('date', date);
-    else params.delete('date');
-    navigate({ pathname, search: params.toString(), hash }, { replace: true, state });
-  }
-
-  if (loading) {
+  if (!result) {
     return (
       <>
         <LoadingScreen />
@@ -56,13 +22,13 @@ export default function DoctorDetailPage() {
     );
   }
 
-  if (notFound || !doctor) {
+  if (!doctor) {
     return (
       <>
         <div className="container" style={{ padding: '48px 0' }}>
           <div className="panel empty-state">
             <h3>Specialist doctor not found</h3>
-            <p>The doctor profile you requested is currently unavailable.</p>
+            <p>{result.error || 'The doctor profile is currently unavailable.'}</p>
             <ReturnLink to="/doctors" className="button button-primary button-sm">
               Back to Specialist Doctors
             </ReturnLink>
@@ -79,7 +45,10 @@ export default function DoctorDetailPage() {
           <ReturnLink className="back-link" to="/doctors">
             ‹ Back to Specialist Doctors
           </ReturnLink>
-          <span className="breadcrumb-dept">{doctor.department?.name || 'General Consultation'}</span>
+          {user?.role !== 'doctor' && <Link className="button button-primary"
+            to={`/doctors/${doctor.profile_slug}/booking`} state={{ returnTo: pathname + search }}>
+            Make appointment <Icon id="ic-arrow" />
+          </Link>}
         </div>
 
         <div className="doctor-profile-card panel">
@@ -162,7 +131,7 @@ export default function DoctorDetailPage() {
           </div>
         </div>
 
-        <section className="panel doctor-schedule-panel" id="weekly-schedule">
+        <section className="panel doctor-schedule-panel">
           <h2>Consultation times</h2>
           {weeklySchedules.length ? (
             <ul className="consultation-periods">
@@ -171,29 +140,6 @@ export default function DoctorDetailPage() {
               ))}
             </ul>
           ) : <p>No recurring consultation times have been published.</p>}
-          <h2 id="booking">Book appointment</h2>
-          {user?.role === 'doctor' ? <p>Manage consultation times from your workspace.</p>
-            : !gatewayEnabled && !doctor.accepted_payment_methods.includes('cash') ? <p>Online checkout is currently unavailable.</p>
-            : slots.length ? (
-            <>
-              <label className="form-group">
-                Available date
-                <select className="field-control" value={selectedDate} onChange={(e) => selectDate(e.target.value)}>
-                  <option value="">Choose a date</option>
-                  {[...new Set(slots.map((slot) => slot.date))].map((day) => <option key={day} value={day}>{formatLongDate(day)}</option>)}
-                </select>
-              </label>
-              <div className="consultation-times">
-                {slots.filter((slot) => slot.date === selectedDate).map((slot) => (
-                  <Link key={slot.id} className="button button-outline" state={{ returnTo }} to={user?.role === 'admin' || user?.role === 'receptionist'
-                    ? `/reception/book?doctor=${doctor.id}&date=${slot.date}`
-                    : user ? `/book/${slot.id}` : `/login/patient?next=${encodeURIComponent(`/book/${slot.id}`)}`}>
-                    {slot.start_time_12h}–{slot.end_time_12h}
-                  </Link>
-                ))}
-              </div>
-            </>
-          ) : <p>No appointments are currently open for booking.</p>}
         </section>
       </div>
     </>

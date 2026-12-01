@@ -59,7 +59,7 @@ export default function BookPage() {
   }
 
   return <><div className="page-heading"><h1>Book Appointment</h1>
-    <ReturnLink className="button button-outline" to={data ? `/doctors/${data.doctor.profile_slug}#booking` : '/doctors'}>Choose another time</ReturnLink>
+    <ReturnLink className="button button-outline" to={data ? `/doctors/${data.doctor.profile_slug}/booking?date=${data.slot.date}` : '/doctors'}>Choose another time</ReturnLink>
   </div>
     {error && <p role="alert" className="form-errors">{error}</p>}
     {!data ? !error && <LoadingScreen /> : <form className="panel padded-panel workflow-form" onSubmit={submit}>

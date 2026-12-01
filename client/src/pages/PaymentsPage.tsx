@@ -17,7 +17,7 @@ export default function PaymentsPage() {
     api.get<{ rows: PaymentRow[] }>('/payments').then(({ data }) => setRows(data.rows)).catch((err) => setError(getApiErrorMessage(err, 'Payments could not be loaded.')));
   }, []);
   const columns: Column<PaymentRow>[] = [
-    { heading: 'Payment ID', value: (p) => p.id || '', cell: (p) => p.id ? <Link to={`/appointments/${p.appointment_id}#payment-${p.id}`}>{p.id}</Link> : '—' },
+    { heading: 'Payment ID', value: (p) => p.id || '', cell: (p) => p.id ? <Link to={`/appointments/${p.appointment_id}?transaction=${p.id}`}>{p.id}</Link> : '—' },
     { heading: 'Appointment ID', value: (p) => p.reference, cell: (p) => <Link to={`/appointments/${p.appointment_id}`}>{p.reference}</Link> },
     ...(user?.role === 'patient' ? [] : [{ heading: 'Patient', value: (p: PaymentRow) => p.patient }]),
     { heading: 'Doctor', value: (p) => `${p.doctor} ${p.department}`, cell: (p) => <>{p.doctor}<br /><small>{p.department}</small></> },
@@ -28,7 +28,7 @@ export default function PaymentsPage() {
       <StatusPill status={p.status} label={p.status_label} />
       {p.due_at && <><br /><small>Due {formatDateTime(p.due_at)}</small></>}
     </> },
-    { heading: 'Details', value: () => '', cell: (p) => <Link to={`/appointments/${p.appointment_id}${p.id ? `#payment-${p.id}` : ''}`}>
+    { heading: 'Details', value: () => '', cell: (p) => <Link to={`/appointments/${p.appointment_id}${p.id ? `?transaction=${p.id}` : ''}`}>
       {p.status === 'unpaid' ? 'Open appointment' : 'View payment'}</Link> },
   ];
   return <>

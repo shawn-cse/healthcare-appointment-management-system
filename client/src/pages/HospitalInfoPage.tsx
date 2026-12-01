@@ -37,7 +37,13 @@ const POLICIES = [
   },
 ];
 
-export default function HospitalInfoPage() {
+const sectionTitles = {
+  about: 'About Green Hospital',
+  contact: 'Location and hours',
+  policy: 'Hospital policies',
+};
+
+export default function HospitalInfoPage({ section }: { section?: keyof typeof sectionTitles }) {
   const { user } = useAuth();
   const [hospital, setHospital] = useState({
     name: 'Green Hospital',
@@ -73,14 +79,11 @@ export default function HospitalInfoPage() {
       <div className="container hospital-info-page">
         <header className="panel hospital-info-header">
           <div>
-            <span className="hospital-section-eyebrow">HOSPITAL INFORMATION</span>
-            <h1>{hospital.name} — About, Policies &amp; Contact</h1>
-            <p>
-              DGHS-approved multi-specialty medical center and diagnostic facility in{' '}
-              <strong>{hospital.address}</strong>.
-            </p>
+            <h1>{section ? sectionTitles[section] : hospital.name}</h1>
+            {(!section || section === 'about') && <p>Specialist consultations and diagnostic services in <strong>{hospital.address}</strong>.</p>}
           </div>
           <div className="hospital-info-header-actions">
+            {section && <Link to="/hospital-info" className="button button-outline button-sm">Hospital information</Link>}
             <Link to="/doctors" className="button button-primary button-sm">
               Find Doctors <Icon id="ic-arrow" />
             </Link>
@@ -93,8 +96,8 @@ export default function HospitalInfoPage() {
           </div>
         </header>
 
-        <div className="hospital-info-top-grid">
-          <section id="about-us" className="panel hospital-concise-card">
+        {section !== 'policy' && <div className={section ? undefined : 'hospital-info-top-grid'}>
+          {(!section || section === 'about') && <section className="panel hospital-concise-card">
             <div className="hospital-concise-title">
               <span className="home-info-card-icon">
                 <Icon id="ic-building" />
@@ -120,9 +123,9 @@ export default function HospitalInfoPage() {
                 support requests.
               </li>
             </ul>
-          </section>
+          </section>}
 
-          <section id="contact-us" className="panel hospital-concise-card">
+          {(!section || section === 'contact') && <section className="panel hospital-concise-card">
             <div className="hospital-concise-title">
               <span className="home-info-card-icon">
                 <Icon id="ic-phone" />
@@ -149,10 +152,10 @@ export default function HospitalInfoPage() {
                 <dd>Open 24 Hours / 7 Days</dd>
               </div>
             </dl>
-          </section>
-        </div>
+          </section>}
+        </div>}
 
-        <section id="hospital-policy" className="panel hospital-concise-card">
+        {(!section || section === 'policy') && <section className="panel hospital-concise-card">
           <div className="hospital-concise-title">
             <span className="home-info-card-icon">
               <Icon id="ic-clipboard" />
@@ -172,7 +175,7 @@ export default function HospitalInfoPage() {
               </article>
             ))}
           </div>
-        </section>
+        </section>}
       </div>
     </>
   );

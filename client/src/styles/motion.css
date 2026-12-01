@@ -1,0 +1,68 @@
+/* ==========================================================================
+   Green Hospital - Smooth UI Transitions & Motion Polish
+   ========================================================================== */
+
+html {
+  scroll-behavior: smooth;
+}
+
+.page-content {
+  will-change: opacity, transform;
+}
+
+a,
+button,
+.button,
+.card,
+.panel,
+.doctor-card,
+.dept-card,
+.stat-card,
+.nav-link,
+.public-links a,
+.side-nav a,
+input,
+select,
+textarea {
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease,
+    box-shadow 0.24s ease,
+    opacity 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:active:not(:disabled),
+.button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.modal-backdrop,
+.confirm-backdrop,
+.toast {
+  animation: ghFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ghFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
