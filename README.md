@@ -41,19 +41,15 @@ pnpm dev
 - Automatically creates `.env`, generates Prisma Client, initializes the local SQLite database at `server/data/green_hospital.db`, and seeds the starter accounts on an empty database.
 - Open `http://localhost:8000`.
 
-## Reopen & Stop
+## Reopen or Rebuild
 
-Run `pnpm dev` whenever you reopen the project (all saved data persists in `server/data/green_hospital.db`):
+Run `pnpm dev` whenever you reopen the project (all saved data persists in `server/data/green_hospital.db`), and press `Ctrl + C` to stop:
 
 ```powershell
 pnpm dev
 ```
 
-Press `Ctrl + C` in the terminal to stop the servers.
-
-## Rebuild After Code Changes
-
-Stop any running server first (`Ctrl + C`), then rebuild and start:
+After changing code or dependencies, stop the server (`Ctrl + C`), rebuild, and start again:
 
 ```powershell
 pnpm install

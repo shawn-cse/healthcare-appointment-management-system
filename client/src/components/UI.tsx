@@ -1,10 +1,7 @@
 const hospitalTimeZone = 'Asia/Dhaka';
 
-export function LoadingScreen({ label = 'Loading?' }: { label?: string }) {
-  return <div className="loading-screen" role="status">
-    <span className="loading-spinner" aria-hidden="true" />
-    <span>{label}</span>
-  </div>;
+export function LoadingScreen({ label = 'Loading…' }: { label?: string }) {
+  return <div className="loading-screen" role="status">{label}</div>;
 }
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {

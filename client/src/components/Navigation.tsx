@@ -5,9 +5,8 @@ const scrollPositions = new Map<string, number>();
 
 export function PageContent({ children }: { children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
-  const previous = useRef<{ pathname: string; hash: string }>(null);
-  const animation = useRef<Animation>(null);
-  const { key, pathname, hash } = useLocation();
+  const previousPath = useRef<string>(null);
+  const { key, pathname } = useLocation();
   const action = useNavigationType();
 
   useLayoutEffect(() => {
@@ -15,26 +14,16 @@ export function PageContent({ children }: { children: ReactNode }) {
     window.history.scrollRestoration = 'manual';
     return () => {
       window.history.scrollRestoration = original;
-      animation.current?.cancel();
-      previous.current = null;
+      previousPath.current = null;
     };
   }, []);
 
   useLayoutEffect(() => {
     const page = content.current!;
-    const routeChanged = previous.current?.pathname !== pathname;
-    const anchorChanged = routeChanged || previous.current?.hash !== hash;
-    previous.current = { pathname, hash };
-
     const saved = action === 'POP' ? scrollPositions.get(key) : undefined;
-    const anchor = hash && (anchorChanged || action === 'POP') ? hash.slice(1) : '';
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let restoring = routeChanged || saved !== undefined || !!anchor;
-
-    if (routeChanged) {
-      animation.current?.cancel();
-      if (saved === undefined && !anchor) window.scrollTo({ top: 0, behavior: 'instant' });
-    }
+    let restoring = saved !== undefined;
+    if (previousPath.current !== pathname && !restoring) window.scrollTo({ top: 0, behavior: 'instant' });
+    previousPath.current = pathname;
 
     function rememberScroll() {
       if (!restoring) scrollPositions.set(key, window.scrollY);
@@ -44,38 +33,19 @@ export function PageContent({ children }: { children: ReactNode }) {
       if ((window.history.state?.key ?? 'default') === key) rememberScroll();
     }
 
-    function showPage() {
+    const observer = new MutationObserver(restoreScroll);
+    function restoreScroll() {
       // Restore positions only after async pages have rendered their full height.
-      if (page.querySelector('.loading-screen')) return;
+      if (saved === undefined || page.querySelector('.loading-screen')) return;
       observer.disconnect();
-      if (saved !== undefined) {
-        window.scrollTo({ top: saved, behavior: 'instant' });
-      } else if (anchor) {
-        const target = document.getElementById(anchor);
-        if (target && page.contains(target)) {
-          target.scrollIntoView({
-            behavior: routeChanged || reducedMotion || action === 'POP' ? 'instant' : 'smooth',
-            block: target.dataset.scrollBlock === 'center' ? 'center' : 'start',
-          });
-        } else if (routeChanged) {
-          window.scrollTo({ top: 0, behavior: 'instant' });
-        }
-      }
+      window.scrollTo({ top: saved, behavior: 'instant' });
       restoring = false;
       rememberScroll();
-
-      if (routeChanged && !reducedMotion) {
-        animation.current = page.animate?.([{ opacity: 0.2 }, { opacity: 1 }], {
-          duration: 340,
-          easing: 'cubic-bezier(0.25, 0.55, 0.35, 1)',
-        }) ?? null;
-      }
     }
 
-    const observer = new MutationObserver(showPage);
     if (restoring) {
       observer.observe(page, { childList: true, subtree: true });
-      showPage();
+      restoreScroll();
     } else {
       rememberScroll();
     }
@@ -88,7 +58,7 @@ export function PageContent({ children }: { children: ReactNode }) {
       window.removeEventListener('popstate', rememberScroll, true);
       document.removeEventListener('click', rememberScroll, true);
     };
-  }, [key, pathname, hash, action]);
+  }, [key, pathname, action]);
 
   return <div ref={content} className="page-content">{children}</div>;
 }
