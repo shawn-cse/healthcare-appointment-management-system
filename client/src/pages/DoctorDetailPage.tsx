@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
+import { ReturnLink } from '../components/Navigation.tsx';
 import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ProfessionalDetails } from '../components/DoctorCard.tsx';
@@ -9,20 +10,21 @@ import type { AppointmentSlot, Doctor, WeeklyAvailability } from '../types/index
 
 export default function DoctorDetailPage() {
   const { identifier } = useParams<{ identifier: string }>();
-  const { hash } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const [params, setParams] = useSearchParams();
+  const selectedDate = new URLSearchParams(search).get('date') || '';
+  const returnTo = pathname + search + '#booking';
   const [slots, setSlots] = useState<AppointmentSlot[]>([]);
-  const selectedDate = params.get('date') || '';
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [weeklySchedules, setWeeklySchedules] = useState<WeeklyAvailability[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedIdentifier, setLoadedIdentifier] = useState<string>();
+  const loading = loadedIdentifier !== identifier;
   const [gatewayEnabled, setGatewayEnabled] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     setNotFound(false);
     api
       .get<{ doctor: Doctor; weekly_schedules: WeeklyAvailability[]; upcoming_slots: AppointmentSlot[]; gateway_enabled: boolean }>(
@@ -35,15 +37,16 @@ export default function DoctorDetailPage() {
         setWeeklySchedules(res.data.weekly_schedules || []);
       })
       .catch(() => { if (!controller.signal.aborted) setNotFound(true); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .finally(() => { if (!controller.signal.aborted) setLoadedIdentifier(identifier); });
     return () => controller.abort();
   }, [identifier]);
 
-  useEffect(() => {
-    if (loading || (hash !== '#weekly-schedule' && hash !== '#booking')) return;
-    const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }));
-    return () => cancelAnimationFrame(frame);
-  }, [hash, loading]);
+  function selectDate(date: string) {
+    const params = new URLSearchParams(search);
+    if (date) params.set('date', date);
+    else params.delete('date');
+    navigate({ pathname, search: params.toString(), hash }, { replace: true, state });
+  }
 
   if (loading) {
     return (
@@ -60,9 +63,9 @@ export default function DoctorDetailPage() {
           <div className="panel empty-state">
             <h3>Specialist doctor not found</h3>
             <p>The doctor profile you requested is currently unavailable.</p>
-            <Link to="/doctors" className="button button-primary button-sm">
+            <ReturnLink to="/doctors" className="button button-primary button-sm">
               Back to Specialist Doctors
-            </Link>
+            </ReturnLink>
           </div>
         </div>
       </>
@@ -73,9 +76,9 @@ export default function DoctorDetailPage() {
     <>
       <div className="doctor-profile-page container">
         <div className="profile-top-bar">
-          <Link className="back-link" to="/doctors">
+          <ReturnLink className="back-link" to="/doctors">
             ‹ Back to Specialist Doctors
-          </Link>
+          </ReturnLink>
           <span className="breadcrumb-dept">{doctor.department?.name || 'General Consultation'}</span>
         </div>
 
@@ -175,15 +178,14 @@ export default function DoctorDetailPage() {
             <>
               <label className="form-group">
                 Available date
-                <select className="field-control" value={selectedDate}
-                  onChange={(e) => setParams({ date: e.target.value }, { replace: true })}>
+                <select className="field-control" value={selectedDate} onChange={(e) => selectDate(e.target.value)}>
                   <option value="">Choose a date</option>
                   {[...new Set(slots.map((slot) => slot.date))].map((day) => <option key={day} value={day}>{formatLongDate(day)}</option>)}
                 </select>
               </label>
               <div className="consultation-times">
                 {slots.filter((slot) => slot.date === selectedDate).map((slot) => (
-                  <Link key={slot.id} className="button button-outline" to={user?.role === 'admin' || user?.role === 'receptionist'
+                  <Link key={slot.id} className="button button-outline" state={{ returnTo }} to={user?.role === 'admin' || user?.role === 'receptionist'
                     ? `/reception/book?doctor=${doctor.id}&date=${slot.date}`
                     : user ? `/book/${slot.id}` : `/login/patient?next=${encodeURIComponent(`/book/${slot.id}`)}`}>
                     {slot.start_time_12h}–{slot.end_time_12h}

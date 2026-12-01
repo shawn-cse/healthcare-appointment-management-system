@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import type { Department, Doctor } from '../types/index.ts';
 
 export default function DoctorsPage() {
+  const { pathname, search } = useLocation();
+  const returnTo = pathname + search;
   const [searchParams, setSearchParams] = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -326,7 +328,7 @@ export default function DoctorsPage() {
                             <span className="bmdc-tag">{d.bmdc_display}</span>
                           </div>
                           <h2 className="doctor-name-heading">
-                            <Link to={`/doctors/${d.profile_slug}`}>{d.full_doctor_title}</Link>
+                            <Link to={`/doctors/${d.profile_slug}`} state={{ returnTo }}>{d.full_doctor_title}</Link>
                           </h2>
                           <p className="doctor-designation-text">{d.designation}</p>
                         </div>
@@ -437,7 +439,8 @@ export default function DoctorsPage() {
 
                       <div className="doctor-card-bottom">
                         <Link
-                          to={`/doctors/${d.profile_slug}`}
+                          to={`/doctors/${d.profile_slug}#booking`}
+                          state={{ returnTo }}
                           className="button button-primary button-full appt-action-btn"
                         >
                           <span>Make Appointment</span>

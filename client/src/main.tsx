@@ -8,6 +8,7 @@ import { ConfirmProvider } from './context/ConfirmContext.tsx';
 import { ToastProvider } from './context/ToastContext.tsx';
 import './styles/app.css';
 import './styles/calendar.css';
+import './styles/home.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

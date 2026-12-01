@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { BookingRules, VisitField, type PaymentMethod, type VisitType } from '../components/BookingFields.tsx';
+import { ReturnLink } from '../components/Navigation.tsx';
 import { LoadingScreen, formatLongDate } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { AppointmentSlot, Doctor } from '../types/index.ts';
@@ -58,7 +59,7 @@ export default function BookPage() {
   }
 
   return <><div className="page-heading"><h1>Book Appointment</h1>
-    <Link className="button button-outline" to={data ? `/doctors/${data.doctor.profile_slug}#booking` : '/doctors'}>Choose another time</Link>
+    <ReturnLink className="button button-outline" to={data ? `/doctors/${data.doctor.profile_slug}#booking` : '/doctors'}>Choose another time</ReturnLink>
   </div>
     {error && <p role="alert" className="form-errors">{error}</p>}
     {!data ? !error && <LoadingScreen /> : <form className="panel padded-panel workflow-form" onSubmit={submit}>

@@ -71,11 +71,6 @@ export default function AppointmentDetailPage() {
   }, [loadDetail]);
 
   useEffect(() => {
-    if (!data || !/^#payment-\d+$/.test(hash)) return;
-    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
-  }, [data, hash]);
-
-  useEffect(() => {
     setNewSlot('');
     setRescheduleSlots([]);
     if (!newDate || !data?.appointment.doctor.id) return;
@@ -528,7 +523,7 @@ export default function AppointmentDetailPage() {
               </thead>
               <tbody>
                 {ap.transactions.map((tx) => (
-                  <tr key={tx.id} id={`payment-${tx.id}`} className={hash === `#payment-${tx.id}` ? 'payment-row-highlight' : undefined}>
+                  <tr key={tx.id} id={`payment-${tx.id}`} data-scroll-block="center" className={hash === `#payment-${tx.id}` ? 'payment-row-highlight' : undefined}>
                     <td>{tx.kind_display}</td>
                     <td>{tx.method_display}</td>
                     <td>

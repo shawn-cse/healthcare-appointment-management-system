@@ -5,26 +5,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Department } from '../types/index.ts';
 import { Icon } from './Icons.tsx';
-
-function PageContent({ children }: { children: React.ReactNode }) {
-  const content = useRef<HTMLDivElement>(null);
-  const { pathname, hash } = useLocation();
-
-  useEffect(() => {
-    if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname, hash]);
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const animation = content.current?.animate?.([{ opacity: 0.55 }, { opacity: 1 }], {
-      duration: 180,
-      easing: 'ease-out',
-    });
-    return () => animation?.cancel();
-  }, [pathname]);
-
-  return <div ref={content}>{children}</div>;
-}
+import { PageContent } from './Navigation.tsx';
 
 interface NavItem {
   to: string;
@@ -352,6 +333,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
+  const isHome = location.pathname === '/';
   const [navExpanded, setNavExpanded] = useState(false);
   const [footerDepartments, setFooterDepartments] = useState<Department[]>([]);
 
@@ -392,7 +374,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <div className="header-top-bar">
+      <div className={`header-top-bar${isHome ? ' home-top-bar' : ''}`}>
         <div className="container header-top-inner">
           <div className="top-info-item">
             <Icon id="ic-phone" />
@@ -418,7 +400,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <header className="public-header">
+      <header className={`public-header${isHome ? ' home-public-header' : ''}`}>
         <div className="container public-header-inner">
           <Link className="brand" to="/">
             <span className="brand-mark-emblem">
@@ -472,7 +454,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
         <PageContent>{children}</PageContent>
       </main>
 
-      <footer className="public-footer">
+      <footer className={`public-footer${isHome ? ' home-public-footer' : ''}`}>
         <div className="container">
           <div className="footer-grid">
             <div className="footer-col">
@@ -487,15 +469,17 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                   <small>Medical Center &amp; Diagnostic</small>
                 </span>
               </div>
-              <p className="footer-desc">
-                Green Hospital is a modern multi-specialty healthcare and diagnostic institution in
-                Mirpur, Dhaka. We provide advanced consultations, ethical clinical standards, and
-                hassle-free appointment scheduling.
-              </p>
-              <div className="footer-badge-wrap">
-                <span className="status status-confirmed">✓ DGHS Approved Hospital</span>
-                <span className="status status-paid">24/7 Emergency Wing</span>
-              </div>
+              {isHome ? <p className="footer-desc">Specialist consultations and appointment booking in Dhaka.</p> : <>
+                <p className="footer-desc">
+                  Green Hospital is a modern multi-specialty healthcare and diagnostic institution in
+                  Mirpur, Dhaka. We provide advanced consultations, ethical clinical standards, and
+                  hassle-free appointment scheduling.
+                </p>
+                <div className="footer-badge-wrap">
+                  <span className="status status-confirmed">&#10003; DGHS Approved Hospital</span>
+                  <span className="status status-paid">24/7 Emergency Wing</span>
+                </div>
+              </>}
             </div>
 
             <div className="footer-col">
@@ -504,9 +488,9 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                 <li>
                   <Link to="/doctors">Find a Specialist Doctor</Link>
                 </li>
-                <li>
+                {!isHome && <li>
                   <Link to="/#care">Medical Departments</Link>
-                </li>
+                </li>}
                 <li>
                   <Link to="/hospital-info">Hospital Info &amp; Policies</Link>
                 </li>
@@ -522,7 +506,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               </ul>
             </div>
 
-            <div className="footer-col">
+            {!isHome && <div className="footer-col">
               <h4 className="footer-heading">Key Specialties</h4>
               <ul className="footer-link-list">
                 {footerDepartments.length ? (
@@ -537,7 +521,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                   </li>
                 )}
               </ul>
-            </div>
+            </div>}
 
             <div className="footer-col">
               <h4 className="footer-heading">Contact &amp; Location</h4>
@@ -574,9 +558,9 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               © {new Date().getFullYear()} Green Hospital, Mirpur, Dhaka, Bangladesh. All rights
               reserved.
             </span>
-            <div className="footer-bottom-links">
+            {!isHome && <div className="footer-bottom-links">
               <a href="tel:+88096100016211">24/7 Hotline: +88096100016211</a>
-            </div>
+            </div>}
           </div>
         </div>
       </footer>

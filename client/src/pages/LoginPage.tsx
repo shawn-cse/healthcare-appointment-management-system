@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -10,6 +10,7 @@ export default function LoginPage() {
   const portalKind: 'patient' | 'staff' = kind === 'staff' ? 'staff' : 'patient';
   const [searchParams] = useSearchParams();
   const nextUrl = searchParams.get('next') || '';
+  const { state } = useLocation();
 
   const { user, login } = useAuth();
   const { showToast } = useToast();
@@ -25,7 +26,7 @@ export default function LoginPage() {
     return <Navigate to="/login" replace />;
   }
   if (user) {
-    return <Navigate to={nextUrl.startsWith('/') ? nextUrl : '/dashboard'} replace />;
+    return <Navigate to={nextUrl.startsWith('/') ? nextUrl : '/dashboard'} state={state} replace />;
   }
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -35,7 +36,7 @@ export default function LoginPage() {
     try {
       const loggedIn = await login(identifier.trim(), password, portalKind);
       showToast(`Welcome back, ${loggedIn.first_name || loggedIn.username}.`, 'success');
-      navigate(nextUrl.startsWith('/') ? nextUrl : '/dashboard', { replace: true });
+      navigate(nextUrl.startsWith('/') ? nextUrl : '/dashboard', { replace: true, state });
     } catch (err) {
       const msg = getApiErrorMessage(
         err,
