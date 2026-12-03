@@ -15,38 +15,74 @@ Green Hospital is a web-based hospital appointment and management system. Patien
 
 ## Prerequisites (Windows)
 
-Install **Node.js 22 LTS** in PowerShell, then reopen your terminal and install **pnpm**:
+Install Node.js 22 LTS using Windows Package Manager:
 
 ```powershell
 winget install -e --id OpenJS.NodeJS.LTS
 ```
 
+Reopen your terminal and install pnpm globally:
+
 ```powershell
 npm install -g pnpm
+```
+
+Verify the installed Node.js version:
+
+```powershell
 node -v
+```
+
+Verify the installed pnpm version:
+
+```powershell
 pnpm -v
 ```
 
-*(No administrator privileges, Docker, or separate database installation required.)*
+## First Time Project Run
 
-## First Run
-
-Open the project folder in VS Code and run:
+Install all dependencies, create `.env`, generate Prisma Client, and initialize the local SQLite database:
 
 ```powershell
 pnpm install
+```
+
+Start both the backend API server and the frontend development server:
+
+```powershell
 pnpm dev
 ```
 
-- Automatically creates `.env`, generates Prisma Client, initializes the local SQLite database at `server/data/green_hospital.db`, and seeds the starter accounts on an empty database.
-- Open `http://localhost:8000`.
+Open the application in your browser: [http://localhost:8000](http://localhost:8000)
 
-## Reopen or Rebuild
+## Reopen the Project
 
-To reopen or rebuild after changes, stop any running server (`Ctrl + C`) and run (all saved data persists in `server/data/green_hospital.db`):
+Start the backend API and frontend development servers (existing database records are preserved):
+
+```powershell
+pnpm dev
+```
+
+Open the application in your browser: [http://localhost:8000](http://localhost:8000)
+
+## Rebuild the Project
+
+Stop any running server with `Ctrl + C`, then sync dependencies and database setup:
 
 ```powershell
 pnpm install
+```
+
+Compile the production builds for both the server and client:
+
+```powershell
 pnpm build
+```
+
+Start the servers again after rebuilding:
+
+```powershell
 pnpm dev
 ```
+
+Open the application in your browser: [http://localhost:8000](http://localhost:8000)

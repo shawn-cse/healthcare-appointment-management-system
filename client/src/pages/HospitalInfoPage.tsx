@@ -17,30 +17,30 @@ interface HomeCatalogResponse {
 const POLICIES = [
   {
     icon: 'ic-calendar',
-    title: 'Booking & Queue',
-    text: 'Slots follow each specialist’s weekly schedule with automatic queue numbers. Online booking defaults to 24-hour advance notice and up to 60 days ahead.',
+    title: 'Appointment Scheduling & Queue',
+    text: 'Consultations follow each specialist’s weekly chamber schedule and issue an automatic queue number. Standard online bookings can be placed up to 60 days in advance.',
   },
   {
     icon: 'ic-wallet',
-    title: 'Consultation Fees',
-    text: 'First Visit, Follow-up, and Report Review rates are shown upfront per doctor. Follow-up and report rates apply within the doctor’s eligibility window (30 days default).',
+    title: 'Transparent Consultation Fees',
+    text: 'First Visit, Follow-up, and Report Review fees are displayed clearly on every doctor’s profile. Follow-up and report rates apply within the doctor’s eligibility window.',
   },
   {
     icon: 'ic-check',
-    title: 'Payments & Deadlines',
-    text: 'Pay by cash at reception or online where supported. Bookings with a payment deadline (4 hours default) expire automatically if unpaid.',
+    title: 'Payment Options & Deadlines',
+    text: 'Pay online during booking or at the chamber reception desk where cash is supported. Unpaid reservations with a payment deadline expire automatically when the window closes.',
   },
   {
     icon: 'ic-alert',
     title: 'Cancellations & Refunds',
-    text: 'Request cancellations or reschedules via the Patient Portal before consultation start. Doctor cancellations receive a full refund; patient cancellations follow the doctor’s policy (10% default deduction).',
+    text: 'Cancel or request a reschedule through the Patient Portal before the consultation begins. Hospital-initiated cancellations are refunded in full; patient cancellations follow the doctor’s published policy.',
   },
 ];
 
 const sectionTitles = {
   about: 'About Green Hospital',
-  contact: 'Location and hours',
-  policy: 'Hospital policies',
+  contact: 'Location & Visiting Hours',
+  policy: 'Patient & Booking Policies',
 };
 
 export default function HospitalInfoPage({ section }: { section?: keyof typeof sectionTitles }) {
@@ -75,92 +75,109 @@ export default function HospitalInfoPage({ section }: { section?: keyof typeof s
   }, []);
 
   return (
-    <>
-      <div className="container hospital-info-page">
-        <header className="panel hospital-info-header">
-          <div>
-            <h1>{section ? sectionTitles[section] : hospital.name}</h1>
-            {(!section || section === 'about') && <p>Specialist consultations and diagnostic services in <strong>{hospital.address}</strong>.</p>}
-          </div>
-          <div className="hospital-info-header-actions">
-            {section && <Link to="/hospital-info" className="button button-outline button-sm">Hospital information</Link>}
-            <Link to="/doctors" className="button button-primary button-sm">
-              Find Doctors <Icon id="ic-arrow" />
-            </Link>
-            <Link
-              to={user ? '/complaints' : '/login/patient?next=%2Fcomplaints'}
-              className="button button-outline button-sm"
-            >
-              Support Desk
-            </Link>
-          </div>
-        </header>
-
-        {section !== 'policy' && <div className={section ? undefined : 'hospital-info-top-grid'}>
-          {(!section || section === 'about') && <section className="panel hospital-concise-card">
-            <div className="hospital-concise-title">
-              <span className="home-info-card-icon">
-                <Icon id="ic-building" />
-              </span>
-              <h2>About Us</h2>
-            </div>
-            <p className="hospital-concise-desc">
-              {hospital.name} provides specialist outpatient consultations, diagnostic services, and
-              24/7 emergency care with transparent fees and dedicated chamber receptionists.
+    <div className="container hospital-info-page">
+      <header className="panel hospital-info-header">
+        <div>
+          <h1>{section ? sectionTitles[section] : 'Hospital Information'}</h1>
+          {(!section || section === 'about') && (
+            <p>
+              Outpatient specialist consultations, diagnostics, and 24/7 emergency care at{' '}
+              <strong>{hospital.name}</strong>.
             </p>
-            <ul className="hospital-concise-list">
-              <li>
-                <strong>Specialists &amp; Clinics:</strong>{' '}
-                {counts.doctors !== null ? `${counts.doctors}+ verified doctors` : 'Verified specialists'}
-                {counts.departments !== null ? ` across ${counts.departments} departments` : ''}.
-              </li>
-              <li>
-                <strong>Chamber Care:</strong> Confirmed queue numbers linked to assigned rooms and
-                receptionists.
-              </li>
-              <li>
-                <strong>Patient Portal:</strong> Online booking, payment tracking, refunds, and
-                support requests.
-              </li>
-            </ul>
-          </section>}
+          )}
+        </div>
+        <div className="hospital-info-header-actions">
+          {section && (
+            <Link to="/hospital-info" className="button button-outline button-sm">
+              All Hospital Info
+            </Link>
+          )}
+          <Link to="/doctors" className="button button-primary button-sm">
+            Find Doctors <Icon id="ic-arrow" />
+          </Link>
+          <Link
+            to={user ? '/complaints' : '/login/patient?next=%2Fcomplaints'}
+            className="button button-outline button-sm"
+          >
+            Patient Support
+          </Link>
+        </div>
+      </header>
 
-          {(!section || section === 'contact') && <section className="panel hospital-concise-card">
-            <div className="hospital-concise-title">
-              <span className="home-info-card-icon">
-                <Icon id="ic-phone" />
-              </span>
-              <h2>Contact &amp; Hours</h2>
-            </div>
-            <dl className="hospital-contact-dl">
-              <div>
-                <dt>24/7 Hotline</dt>
-                <dd>
-                  <a href={`tel:${hospital.phone}`}>{hospital.phone}</a>
-                </dd>
+      {section !== 'policy' && (
+        <div className={section ? undefined : 'hospital-info-top-grid'}>
+          {(!section || section === 'about') && (
+            <section className="panel hospital-concise-card">
+              <div className="hospital-concise-title">
+                <span className="home-info-card-icon">
+                  <Icon id="ic-building" />
+                </span>
+                <h2>Overview</h2>
               </div>
-              <div>
-                <dt>Location</dt>
-                <dd>{hospital.address}</dd>
-              </div>
-              <div>
-                <dt>OPD Clinics</dt>
-                <dd>8:00 AM – 10:00 PM (Daily)</dd>
-              </div>
-              <div>
-                <dt>Emergency</dt>
-                <dd>Open 24 Hours / 7 Days</dd>
-              </div>
-            </dl>
-          </section>}
-        </div>}
+              <p className="hospital-concise-desc">
+                {hospital.name} delivers multi-specialty outpatient care and diagnostic services
+                with upfront fee visibility and organized chamber reception.
+              </p>
+              <ul className="hospital-concise-list">
+                <li>
+                  <strong>Medical Team:</strong>{' '}
+                  {counts.doctors !== null
+                    ? `${counts.doctors}+ active specialist doctors`
+                    : 'Verified specialist doctors'}
+                  {counts.departments !== null ? ` across ${counts.departments} departments` : ''}.
+                </li>
+                <li>
+                  <strong>Organized Visits:</strong> Every booking includes a confirmed queue
+                  number, assigned room, and reception contact.
+                </li>
+                <li>
+                  <strong>Digital Portal:</strong> Book appointments, download visit slips, track
+                  payments, and submit support requests online.
+                </li>
+              </ul>
+            </section>
+          )}
 
-        {(!section || section === 'policy') && <section className="panel hospital-concise-card">
+          {(!section || section === 'contact') && (
+            <section className="panel hospital-concise-card">
+              <div className="hospital-concise-title">
+                <span className="home-info-card-icon">
+                  <Icon id="ic-phone" />
+                </span>
+                <h2>Hours &amp; Contact</h2>
+              </div>
+              <dl className="hospital-contact-dl">
+                <div>
+                  <dt>24/7 Hotline</dt>
+                  <dd>
+                    <a href={`tel:${hospital.phone}`}>{hospital.phone}</a>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Address</dt>
+                  <dd>{hospital.address}</dd>
+                </div>
+                <div>
+                  <dt>Outpatient Clinics</dt>
+                  <dd>8:00 AM – 10:00 PM (Daily)</dd>
+                </div>
+                <div>
+                  <dt>Emergency Wing</dt>
+                  <dd>Open 24 Hours / 7 Days</dd>
+                </div>
+              </dl>
+            </section>
+          )}
+        </div>
+      )}
+
+      {(!section || section === 'policy') && (
+        <section className="panel hospital-concise-card">
           <div className="hospital-concise-title">
             <span className="home-info-card-icon">
               <Icon id="ic-clipboard" />
             </span>
-            <h2>Hospital Policy</h2>
+            <h2>Booking, Fee &amp; Refund Policies</h2>
           </div>
           <div className="hospital-policy-grid">
             {POLICIES.map((item) => (
@@ -175,8 +192,8 @@ export default function HospitalInfoPage({ section }: { section?: keyof typeof s
               </article>
             ))}
           </div>
-        </section>}
-      </div>
-    </>
+        </section>
+      )}
+    </div>
   );
 }
