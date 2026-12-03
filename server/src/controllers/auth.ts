@@ -139,7 +139,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       where: {
         patientId: null,
         guestPhone: { in: equivalentPhones },
-        source: { in: ['desk', 'phone'] },
+        source: { in: ['desk', 'phone', 'doctor'] },
       },
       select: { id: true, guestPhone: true },
     });

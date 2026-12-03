@@ -53,8 +53,9 @@ const PAYMENT_METHOD_DISPLAY: Record<string, string> = {
 
 const SOURCE_DISPLAY: Record<string, string> = {
   web: 'Patient portal',
-  phone: 'Telephone',
-  desk: 'Reception desk',
+  phone: 'Requested phone call (Reception)',
+  desk: 'Via Reception',
+  doctor: 'Via Doctor',
 };
 
 const TX_KIND_DISPLAY: Record<string, string> = {
@@ -64,8 +65,7 @@ const TX_KIND_DISPLAY: Record<string, string> = {
 
 const TX_METHOD_DISPLAY: Record<string, string> = {
   cash: 'Cash',
-  online: 'SSLCOMMERZ',
-  bank: 'Bank transfer',
+  online: 'Online',
 };
 
 const TX_STATUS_DISPLAY: Record<string, string> = {
@@ -78,7 +78,7 @@ const TX_STATUS_DISPLAY: Record<string, string> = {
 
 const REFUND_MODE_DISPLAY: Record<string, string> = {
   cash: 'Cash',
-  online: 'Online gateway',
+  online: 'Online',
 };
 
 const REFUND_STATUS_DISPLAY: Record<string, string> = {
@@ -111,11 +111,11 @@ const COMPLAINT_CATEGORY_DISPLAY: Record<string, string> = {
 };
 
 const COMPLAINT_STATUS_DISPLAY: Record<string, string> = {
-  submitted: 'Complaint Generated',
-  reviewing: 'Under Review & Inquiring',
-  resolved: 'Issue Solved',
-  approved: 'Approved',
-  rejected: 'Rejected',
+  submitted: 'Submitted',
+  reviewing: 'Under Review',
+  resolved: 'Resolved',
+  approved: 'Resolved',
+  rejected: 'Resolved',
 };
 
 export function userDisplayName(u: Pick<User, 'firstName' | 'lastName' | 'username'>): string {
@@ -299,8 +299,8 @@ export function serializeDoctor(d: DoctorWithRelations) {
     title_prefix: d.titlePrefix,
     avatar: mediaUrl(d.user.avatar),
     default_avatar: d.gender === 'female' ? 'ic-doc-female' : 'ic-doc-male',
-    department_id: d.departmentId ? Number(d.departmentId) : null,
-    department: d.department ? serializeDepartment(d.department) : null,
+    department_id: d.department && d.department.isActive ? Number(d.departmentId) : null,
+    department: d.department && d.department.isActive ? serializeDepartment(d.department) : null,
     chamber_id: d.chamberId ? Number(d.chamberId) : null,
     chamber: d.chamber ? serializeChamber(d.chamber) : null,
     chamber_days: d.chamberDays,
@@ -535,6 +535,7 @@ export function serializeAppointment(a: AppointmentWithRelations) {
 export function serializeComplaint(
   c: Complaint & {
     patient: User;
+    recipient?: User | null;
     appointment?: (Appointment & { slot: AppointmentSlot & { doctor: DoctorWithRelations } }) | null;
     updatedBy?: User | null;
     messages?: Array<ComplaintMessage & { author: User }>;
@@ -546,11 +547,8 @@ export function serializeComplaint(
       ? cleaned
       : (`GH${cleaned}${String(c.id)}`.replace(/[^A-Z0-9]/g, '') + '000000').slice(0, 6);
   const isSupport = c.category === 'support';
-  const statusStep = c.status === 'resolved' ? 3 : c.status === 'reviewing' ? 2 : 1;
-  let stepLabel = COMPLAINT_STATUS_DISPLAY[c.status] || c.status;
-  if (c.status === 'submitted') {
-    stepLabel = isSupport ? 'Support Help Generated' : 'Complaint Generated';
-  }
+  const statusStep = c.status === 'resolved' || c.status === 'approved' || c.status === 'rejected' ? 3 : c.status === 'reviewing' ? 2 : 1;
+  const stepLabel = COMPLAINT_STATUS_DISPLAY[c.status] || c.status;
 
   return {
     id: Number(c.id),
@@ -561,6 +559,8 @@ export function serializeComplaint(
     step_label: stepLabel,
     subject: c.subject,
     recipient_id: c.recipientId ? Number(c.recipientId) : null,
+    recipient_name: c.recipient ? userDisplayName(c.recipient) : null,
+    recipient_role: c.recipient ? (ROLE_DISPLAY[c.recipient.role] || c.recipient.role) : null,
     category: c.category,
     category_display: COMPLAINT_CATEGORY_DISPLAY[c.category] || c.category,
     message: c.message,

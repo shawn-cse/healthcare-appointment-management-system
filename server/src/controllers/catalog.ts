@@ -83,7 +83,6 @@ export async function publicHome(_req: Request, res: Response): Promise<void> {
       where: {
         isAvailable: true,
         user: { isActive: true },
-        OR: [{ departmentId: null }, { department: { isActive: true } }],
       },
       include: doctorInclude,
       take: 6,
@@ -92,7 +91,6 @@ export async function publicHome(_req: Request, res: Response): Promise<void> {
     prisma.doctorProfile.count({
       where: {
         user: { isActive: true },
-        OR: [{ departmentId: null }, { department: { isActive: true } }],
       },
     }),
   ]);
@@ -133,15 +131,14 @@ export async function doctorDirectory(req: Request, res: Response): Promise<void
   const where: Prisma.DoctorProfileWhereInput = {
     isAvailable: true,
     user: { isActive: true },
-    AND: [{ OR: [{ departmentId: null }, { department: { isActive: true } }] }],
-    ...(deptIds.length ? { departmentId: { in: deptIds } } : {}),
+    ...(deptIds.length ? { department: { id: { in: deptIds }, isActive: true } } : {}),
     ...(genders.length === 1 ? { gender: genders[0] } : {}),
     ...(q
       ? {
           OR: [
             { user: { firstName: { contains: q } } },
             { user: { lastName: { contains: q } } },
-            { department: { name: { contains: q } } },
+            { department: { isActive: true, name: { contains: q } } },
             { qualifications: { contains: q } },
             { designation: { contains: q } },
             { institute: { contains: q } },
@@ -169,7 +166,6 @@ export async function doctorDirectory(req: Request, res: Response): Promise<void
       where: {
         isAvailable: true,
         user: { isActive: true },
-        OR: [{ departmentId: null }, { department: { isActive: true } }],
       },
     }),
   ]);
@@ -255,7 +251,7 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
   if (!doc) throw new HttpError(404, 'Specialist doctor not found.');
 
   const isStaff = Boolean(req.user?.isActive && ['doctor', 'receptionist', 'admin'].includes(req.user.role));
-  if (!doc.user.isActive || !doc.isAvailable || (doc.department && !doc.department.isActive)) {
+  if (!doc.user.isActive || !doc.isAvailable) {
     throw new HttpError(404, 'Specialist doctor is currently unavailable.');
   }
 

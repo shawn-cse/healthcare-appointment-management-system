@@ -1,0 +1,254 @@
+.gh-landing {
+  padding-top: 28px;
+}
+
+.gh-landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  min-height: 460px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #e9f4eb;
+}
+
+.gh-landing-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(26px, 4vw, 56px);
+}
+
+.gh-landing-intro .gh-landing-location {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 16px;
+  color: var(--forest);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.gh-landing-intro h1 {
+  margin: 0;
+  color: var(--home-ink);
+  font-size: clamp(2.5rem, 4.5vw, 3.8rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+}
+
+.gh-landing-intro h1 em {
+  display: block;
+  color: var(--forest);
+  font-family: Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.045em;
+}
+
+.gh-landing-intro .gh-landing-lead {
+  max-width: 42ch;
+  margin: 18px 0 23px;
+  color: var(--home-muted);
+  font-size: clamp(1rem, 1.4vw, 1.125rem);
+  line-height: 1.55;
+}
+
+.gh-landing-photo {
+  position: relative;
+  background: #cfdfd4;
+}
+
+.gh-landing-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 57% 50%;
+}
+
+.gh-landing .gh-search-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  box-shadow: none;
+}
+
+.gh-landing .gh-search-bar:has(.gh-search-select) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%) auto;
+}
+
+.gh-landing .gh-search-bar:focus-within {
+  border-color: var(--forest);
+}
+
+.gh-landing .gh-search-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.gh-landing .gh-search-bar .home-primary-button {
+  padding-inline: 0.85rem;
+  box-shadow: none;
+}
+
+.gh-landing .gh-quick-chip {
+  min-height: 32px;
+}
+
+.gh-landing-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid var(--home-line);
+  border-radius: 15px;
+}
+
+.gh-landing-shortcuts a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px clamp(13px, 2vw, 25px);
+  color: var(--home-ink);
+}
+
+.gh-landing-shortcuts a + a {
+  border-inline-start: 1px solid var(--home-line);
+}
+
+.gh-landing-shortcuts a:hover {
+  background: var(--home-surface);
+}
+
+.gh-landing-shortcuts a:focus-visible {
+  outline-offset: -3px;
+}
+
+.gh-landing-shortcuts .gh-icon-badge {
+  flex: none;
+}
+
+.gh-landing-shortcuts :is(strong, small) {
+  display: block;
+}
+
+.gh-landing-shortcuts strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.gh-landing-shortcuts small {
+  margin-top: 3px;
+  color: var(--home-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.gh-landing .gh-department-card {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.gh-landing .gh-doctor-avatar {
+  border-radius: 12px;
+  color: var(--forest);
+  font-weight: 800;
+}
+
+.gh-landing-fee {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: auto 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--home-line);
+}
+
+.gh-landing-fee dt {
+  color: var(--home-muted);
+}
+
+.gh-landing-fee dd {
+  margin: 0;
+  color: var(--home-ink);
+  font-weight: 700;
+}
+
+.gh-landing .gh-doctor-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.gh-landing .gh-step-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.gh-landing .gh-step-card .gh-icon-badge {
+  flex: none;
+}
+
+.gh-landing .gh-step-card p {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .gh-landing .gh-search-bar:has(.gh-search-select) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .gh-landing .gh-search-select {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid var(--home-line);
+  }
+}
+
+@media (max-width: 850px) {
+  .gh-landing-hero {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .gh-landing-photo {
+    aspect-ratio: 2;
+  }
+}
+
+@media (max-width: 680px) {
+  .gh-landing {
+    padding-top: 16px;
+  }
+
+  .gh-landing-hero {
+    border-radius: 17px;
+  }
+
+  .gh-landing-intro {
+    padding: 22px 17px;
+  }
+
+  .gh-landing-intro h1 {
+    font-size: clamp(2rem, 8.9vw, 3rem);
+  }
+
+  .gh-landing-photo {
+    aspect-ratio: 1.55;
+  }
+
+  .gh-landing-shortcuts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gh-landing-shortcuts a + a {
+    border-inline-start: 0;
+    border-top: 1px solid var(--home-line);
+  }
+
+  .gh-landing-shortcuts a {
+    padding-block: 11px;
+  }
+}

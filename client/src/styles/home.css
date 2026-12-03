@@ -191,6 +191,41 @@
   outline: none;
 }
 
+/* Quick Specialty Chips */
+.gh-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 0.82rem;
+  color: var(--home-muted);
+}
+
+.gh-quick-chips > span {
+  font-weight: 600;
+}
+
+.gh-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cce0d5;
+  color: var(--forest-dark);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.gh-quick-chip:hover {
+  background: #e7f4ec;
+  border-color: var(--forest);
+  transform: translateY(-1px);
+}
+
 /* Hero Stats */
 .gh-hero-stats {
   display: flex;
@@ -222,17 +257,23 @@
 
 /* Hero Right Panel */
 .gh-hero-panel {
-  background: #ffffff;
-  border: 1px solid var(--home-line);
-  border-radius: 18px;
-  padding: 24px;
-  box-shadow: 0 14px 34px rgba(13, 92, 70, 0.08);
+  background: linear-gradient(145deg, #07382b 0%, #0d5c46 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  padding: 26px;
+  color: #ffffff;
+  box-shadow: 0 22px 46px rgba(7, 56, 43, 0.22);
+}
+
+.gh-hero-panel .gh-panel-tag {
+  background: rgba(255, 255, 255, 0.14);
+  color: #a7f3d0;
 }
 
 .gh-hero-panel-head h2 {
-  margin: 10px 0 14px;
-  font-size: 1.25rem;
-  color: var(--home-ink);
+  margin: 12px 0 16px;
+  font-size: 1.3rem;
+  color: #ffffff;
 }
 
 .gh-panel-links {
@@ -246,47 +287,47 @@
   align-items: center;
   gap: 14px;
   padding: 13px 14px;
-  border-radius: 12px;
-  background: var(--home-surface);
-  border: 1px solid #dfece5;
-  color: var(--home-ink);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
   text-decoration: none;
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
 .gh-panel-link:hover {
-  background: #e7f4ec;
-  border-color: #a9cbb9;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(167, 243, 208, 0.45);
   transform: translateY(-1px);
 }
 
 .gh-panel-link strong {
   display: block;
   font-size: 0.94rem;
-  color: var(--home-ink);
+  color: #ffffff;
 }
 
 .gh-panel-link small {
   display: block;
   font-size: 0.81rem;
-  color: var(--home-muted);
+  color: #cde8dc;
   line-height: 1.4;
 }
 
 .gh-hero-panel-foot {
-  margin-top: 16px;
+  margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--home-line);
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
   font-size: 0.83rem;
-  color: var(--home-muted);
+  color: #cde8dc;
 }
 
 .gh-hero-panel-foot a {
-  color: var(--forest);
+  color: #a7f3d0;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -305,7 +346,8 @@
 }
 
 .gh-panel-link .gh-icon-badge {
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  color: #a7f3d0;
 }
 
 .gh-card-arrow.icon {
@@ -313,6 +355,10 @@
   height: 17px;
   color: var(--forest);
   transition: transform 0.18s ease;
+}
+
+.gh-panel-link .gh-card-arrow.icon {
+  color: #a7f3d0;
 }
 
 .gh-panel-link:hover .gh-card-arrow,

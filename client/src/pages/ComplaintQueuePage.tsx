@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { ManagementTable } from '../components/ManagementTable.tsx';
 import { LoadingScreen, StatusPill, formatDateTime } from '../components/UI.tsx';
@@ -123,35 +123,28 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
   const counts = data?.counts;
   const complaints = data?.complaints || [];
   const financial = ['refund_request', 'payment_issue', 'billing', 'adjust_visit'].includes(activeTicket?.category || '');
-  const requiresDecision = ['reschedule', 'adjust_visit', 'cancel_appointment', 'refund_request'].includes(activeTicket?.category || '');
-  const canDecide = user?.role === 'admin' && (requiresDecision || editStatus === 'approved' || editStatus === 'rejected');
 
   return (
     <>
       <div className="page-heading">
         <div>
-          <h1>{user?.role === 'admin' ? 'Complaints & support' : 'Assigned patient requests'}</h1>
-          <p>
-            {support ? 'Review requests from doctors and reception staff.' : 'Review patient requests and send a response.'}
-          </p>
+          <h1>Complaints Management</h1>
+          <p>Review patient complaints and support requests.</p>
         </div>
       </div>
-
-      {user?.role === 'admin' && <nav className="filter-tabs" aria-label="Complaint source">
-        <NavLink to="/service/complaints" className={({ isActive }) => `filter-tab ${isActive ? 'active' : ''}`}>Patient complaints</NavLink>
-        <NavLink to="/service/support" className={({ isActive }) => `filter-tab ${isActive ? 'active' : ''}`}>Doctor and reception support</NavLink>
-      </nav>}
       {counts && <div className="metric-grid three-metrics">
-        {([['New', counts.submitted], ['In review', counts.reviewing], ['Resolved', counts.resolved]] as const).map(([label, count]) =>
+        {([['Submitted', counts.submitted], ['Under Review', counts.reviewing], ['Resolved', counts.resolved]] as const).map(([label, count]) =>
           <div className="metric-card" key={label}><span>{label}</span><strong>{count}</strong></div>)}
       </div>}
       {error && <p className="form-errors" role="alert">{error}</p>}
-      <p className="workspace-refresh" role="status">{loading && data ? 'Updating requests?' : ''}</p>
+      <p className="workspace-refresh" role="status">{loading && data ? 'Updating requests…' : ''}</p>
 
       {loading && !data ? <LoadingScreen /> : <ManagementTable rows={complaints} rowKey={(ticket) => ticket.id} dateColumn={5}
         filters={<select className="field-control" aria-label="Request status" value={status} onChange={(e) => setParam({ status: e.target.value || null })}>
-          <option value="">All statuses</option><option value="submitted">New</option><option value="reviewing">In review</option><option value="resolved">Resolved</option>
-          <option value="approved">Approved</option><option value="rejected">Rejected</option>
+          <option value="">All statuses</option>
+          <option value="submitted">Submitted</option>
+          <option value="reviewing">Under Review</option>
+          <option value="resolved">Resolved</option>
         </select>} columns={[
           { heading: 'Request', value: (ticket) => ticket.display_code, cell: (ticket) => <button type="button" className="text-link" onClick={() => openModal(ticket)}>{ticket.display_code}</button> },
           { heading: 'Appointment', value: (ticket) => ticket.appointment?.reference || '' },
@@ -229,12 +222,9 @@ export default function ComplaintQueuePage({ support = false }: { support?: bool
                     setEditStatus(e.target.value as Complaint['status'])
                   }
                 >
-                  <option value="submitted">New</option>
-                  <option value="reviewing">In review</option>
+                  <option value="submitted">Submitted</option>
+                  <option value="reviewing">Under Review</option>
                   {(!financial || user?.role === 'admin') && <option value="resolved">Resolved</option>}
-                  {canDecide && <><option value="approved">Approved</option><option value="rejected">Rejected</option></>}
-                  {!canDecide && (editStatus === 'approved' || editStatus === 'rejected' || (financial && editStatus === 'resolved')) &&
-                    <option value={editStatus} disabled>{activeTicket.status_display}</option>}
                 </select>
               </div>
 

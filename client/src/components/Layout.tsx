@@ -73,7 +73,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const payments = { to: '/payments', label: 'Payments', icon: 'ic-wallet' };
   const refunds = { to: '/finance/refunds', label: 'Refunds', icon: 'ic-wallet' };
   const complaints = { to: '/service/complaints', label: 'Complaints', icon: 'ic-alert' };
-  const directory = { to: '/staff', label: 'Doctors & staff', icon: 'ic-users' };
+  const directory = { to: '/staff', label: 'Doctors & Staff', icon: 'ic-users' };
   const support = { to: '/complaints', label: 'Support', icon: 'ic-help' };
   const personalComplaints = { ...support, label: 'Complaint & Support' };
   const groups: { label?: string; items: NavItem[] }[] = [];
@@ -83,29 +83,36 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     groups.push({ items: [dashboard,
       { to: '/doctors', label: 'Find doctors', icon: 'ic-stethoscope' },
       { ...appointments, label: 'My appointments' }, { ...payments, label: 'My payments' },
-      { ...support, label: 'Help & support' },
+      { ...support, label: 'Complaint & Support' },
     ] });
   } else if (user.role === 'doctor') {
-    groups.push({ items: [dashboard, appointments,
-      { to: '/schedules', label: 'My schedule', icon: 'ic-clock' },
-      ...(user.doctor_profile_id ? [{ to: `/doctors/${user.doctor_profile_id}/rules`, label: 'Fees & booking rules', icon: 'ic-settings' }] : []),
-    ] }, { label: 'Hospital', items: [
-      { to: '/reports', label: 'My reports', icon: 'ic-chart' }, complaints, directory, support,
+    groups.push({ items: [
+      dashboard,
+      { ...appointments, label: 'Manage Appointments' },
+      { to: '/schedules', label: 'My Schedule', icon: 'ic-clock' },
+      ...(user.doctor_profile_id ? [{ to: `/doctors/${user.doctor_profile_id}/rules`, label: 'Fees & Booking Rules', icon: 'ic-settings' }] : []),
+    ] }, { label: 'Clinic & Support', items: [
+      { to: '/reports', label: 'My Reports', icon: 'ic-chart' },
+      { ...complaints, label: 'Complaints Management' },
+      { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' },
+      { ...directory, label: 'Doctor & Staff List' },
     ] });
   } else if (user.role === 'receptionist') {
     groups.push({ items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }, payments, refunds] },
-      { label: 'Hospital', items: [directory, complaints, support] });
+      { label: 'Hospital', items: [directory, { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' }] });
   } else {
     groups.push(
       { items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }] },
       { label: 'Hospital', items: [directory,
+        { to: '/patients', label: 'Patients', icon: 'ic-user' },
         { to: '/departments', label: 'Departments', icon: 'ic-building' },
         { to: '/rooms', label: 'Rooms', icon: 'ic-building' },
-        { ...complaints, label: 'Complaints & support' },
+        { ...complaints, label: 'Complaints Management' },
+        { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' },
       ] },
       { label: 'Finance', items: [payments, refunds] },
       { label: 'Oversight', items: [
-        { to: '/reports', label: 'Reports & analytics', icon: 'ic-chart' },
+        { to: '/reports', label: 'Reports & Analytics', icon: 'ic-chart' },
         { to: '/activity-log', label: 'Activity log', icon: 'ic-clipboard' },
       ] },
     );

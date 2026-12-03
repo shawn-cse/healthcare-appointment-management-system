@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
+import { GreenDatePicker } from '../components/DateTimePickers.tsx';
+import { Icon } from '../components/Icons.tsx';
 import { PageSizeControl, SortableColumn } from '../components/ManagementTable.tsx';
 import { LoadingScreen, formatDateTime } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -91,9 +93,6 @@ export default function AuditLogPage() {
   return <>
     <div className="page-heading">
       <div><h1>Activity log</h1><p>Search who changed a record and when.</p></div>
-      <button type="button" className="button button-outline" onClick={() => void exportCsv()} disabled={exporting || loading || !data?.total}>
-        {exporting ? 'Exporting?' : 'Export latest 1,000 as CSV'}
-      </button>
     </div>
     <section className="panel management-table">
       <div className="management-table-tools">
@@ -110,14 +109,44 @@ export default function AuditLogPage() {
           <option value="">All dates</option><option value="today">Today</option>
           <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="custom">Custom dates</option>
         </select>
-        {date === 'custom' && <>
-          <label>From <input className="field-control" type="date" value={params.get('from') || ''} onChange={(e) => filter('from', e.target.value)} /></label>
-          <label>To <input className="field-control" type="date" value={params.get('to') || ''} onChange={(e) => filter('to', e.target.value)} /></label>
-        </>}
+        {date === 'custom' && (
+          <div className="audit-custom-dates">
+            <label className="audit-date-field" htmlFor="audit-date-from">
+              <span>From</span>
+              <GreenDatePicker
+                id="audit-date-from"
+                value={params.get('from') || ''}
+                onChange={(val) => filter('from', val)}
+                placeholder="Select start date"
+                maxToday
+              />
+            </label>
+            <label className="audit-date-field" htmlFor="audit-date-to">
+              <span>To</span>
+              <GreenDatePicker
+                id="audit-date-to"
+                value={params.get('to') || ''}
+                onChange={(val) => filter('to', val)}
+                placeholder="Select end date"
+                maxToday
+              />
+            </label>
+          </div>
+        )}
       </div>
       {error && <p className="form-errors padded-panel" role="alert">{error}</p>}
       {loading && !data ? <LoadingScreen /> : data && <>
-        <div className="management-table-tools" role="status">{loading ? 'Updating activity?' : `${data.total} matching events`}</div>
+        <div className="management-table-tools audit-status-bar">
+          <span role="status">{loading ? 'Updating activity…' : `${data.total} matching events`}</span>
+          <button
+            type="button"
+            className="button button-outline button-sm"
+            onClick={() => void exportCsv()}
+            disabled={exporting || loading || !data?.total}
+          >
+            <Icon id="ic-download" /> {exporting ? 'Exporting…' : 'Export as CSV'}
+          </button>
+        </div>
         <div className="excel-table-wrap" aria-busy={loading}>
           <table className="excel-grid-table">
             <thead><tr>{headings.map(([key, label]) => <SortableColumn key={key} name={key} sort={sort} onChange={(value) => filter('sort', value)}>{label}</SortableColumn>)}</tr></thead>

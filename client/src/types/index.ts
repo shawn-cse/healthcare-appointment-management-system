@@ -294,6 +294,8 @@ export interface Complaint {
   step_label: string;
   subject: string;
   recipient_id: number | null;
+  recipient_name?: string | null;
+  recipient_role?: string | null;
   category: string;
   category_display: string;
   message: string;

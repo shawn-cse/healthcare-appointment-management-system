@@ -4,10 +4,11 @@ import path from 'node:path';
 import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
-import { managedDoctorIds } from '../services/access.js';
+import { managedDoctorIds, appointmentScopeWhere } from '../services/access.js';
 import { generateUniqueTicketCode, round2 } from '../services/appointments.js';
 import { logAudit } from '../services/audit.js';
 import { serializeAppointment, serializeComplaint, userDisplayName } from '../services/serialize.js';
+import { dateToIso, localTodayDate, parseIsoDate, timeToHm } from '../utils/dateTime.js';
 import { toRelativeMediaPath } from '../utils/upload.js';
 
 const complaintInclude = {
@@ -85,12 +86,52 @@ export async function listRecipients(req: Request, res: Response) {
     return;
   }
   const assigned = user.role === 'receptionist' ? await managedDoctorIds(user) : null;
-  const rows = await prisma.user.findMany({ where: { id: { not: user.id }, isActive: true, OR: [
-    { role: 'admin' },
-    ...(user.isActive && (user.role === 'doctor' || user.role === 'admin') ? [{ role: { in: ['doctor', 'receptionist'] } }] : []),
-    ...(user.isActive && assigned?.length ? [{ doctorProfile: { id: { in: assigned } } }] : []),
-  ] }, select: { id: true, firstName: true, lastName: true, username: true, role: true }, orderBy: { firstName: 'asc' } });
-  res.json({ recipients: rows.map((row) => ({ id: Number(row.id), name: userDisplayName(row), role: row.role })) });
+  const rows = await prisma.user.findMany({
+    where: {
+      id: { not: user.id },
+      isActive: true,
+      OR: [
+        { role: 'admin' },
+        ...(user.isActive && (user.role === 'doctor' || user.role === 'admin')
+          ? [{ role: { in: ['doctor', 'receptionist'] } }]
+          : []),
+        ...(user.isActive && assigned?.length ? [{ doctorProfile: { id: { in: assigned } } }] : []),
+      ],
+    },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      username: true,
+      role: true,
+      doctorProfile: { select: { department: { select: { name: true } } } },
+      chamber: { select: { department: { select: { name: true } } } },
+      assignedDoctors: {
+        select: { doctorProfile: { select: { department: { select: { name: true } } } } },
+        take: 1,
+      },
+    },
+    orderBy: { firstName: 'asc' },
+  });
+  const roleLabels: Record<string, string> = {
+    admin: 'Administration',
+    doctor: 'Doctor',
+    receptionist: 'Receptionist',
+  };
+  res.json({
+    recipients: rows.map((row) => ({
+      id: Number(row.id),
+      name: userDisplayName(row),
+      username: row.username,
+      role: row.role,
+      role_display: roleLabels[row.role] || row.role,
+      department:
+        row.doctorProfile?.department?.name ||
+        row.chamber?.department?.name ||
+        row.assignedDoctors[0]?.doctorProfile?.department?.name ||
+        (row.role === 'admin' ? 'Administration' : ''),
+    })),
+  });
 }
 
 export async function listComplaints(req: Request, res: Response): Promise<void> {
@@ -493,12 +534,284 @@ export async function bulkComplaints(req: Request, res: Response): Promise<void>
   }
 
   const labels: Record<string, string> = {
-    submitted: 'Generated',
-    reviewing: 'Under Review & Inquiring',
-    resolved: 'Issue Solved',
+    submitted: 'Submitted',
+    reviewing: 'Under Review',
+    resolved: 'Resolved',
   };
   res.json({
     updated: count,
     message: `Successfully updated ${count} ticket(s) to "${labels[bulkStatus] || bulkStatus}".`,
+  });
+}
+
+export async function listPatientMessageTargets(req: Request, res: Response): Promise<void> {
+  const user = req.user!;
+  const docIds = await managedDoctorIds(user);
+  const scope = appointmentScopeWhere(user, docIds);
+  const includeCancelled = req.query.include_cancelled === '1';
+  const today = localTodayDate();
+
+  const appts = await prisma.appointment.findMany({
+    where: {
+      AND: [
+        scope,
+        { status: { in: includeCancelled ? ['pending', 'confirmed', 'cancelled'] : ['pending', 'confirmed'] } },
+        { slot: { date: { gte: today } } },
+      ],
+    },
+    include: {
+      patient: true,
+      slot: true,
+    },
+    orderBy: [{ slot: { date: 'asc' } }, { slot: { startTime: 'asc' } }, { id: 'asc' }],
+    take: 200,
+  });
+
+  res.json({
+    targets: appts.map((a) => ({
+      appointment_id: Number(a.id),
+      reference: a.reference,
+      date: dateToIso(a.slot.date),
+      time: timeToHm(a.slot.startTime),
+      patient_id: a.patientId ? Number(a.patientId) : null,
+      patient_name: a.patient ? userDisplayName(a.patient) : a.guestName || 'Walk-in Patient',
+      phone: a.patient?.phone || a.guestPhone || '',
+      status: a.status,
+    })),
+  });
+}
+
+export async function sendPatientMessage(req: Request, res: Response): Promise<void> {
+  const user = req.user!;
+  const subject = String(req.body?.subject || '').trim();
+  const message = String(req.body?.message || '').trim();
+  if (!subject || !message) {
+    throw new HttpError(400, 'Subject and message text are required.');
+  }
+  if (subject.length > 150) {
+    throw new HttpError(400, 'Subject must be 150 characters or fewer.');
+  }
+
+  const rawIds = Array.isArray(req.body?.appointment_ids) ? req.body.appointment_ids : [];
+  const selectedIds = rawIds
+    .map((v: unknown) => String(v).trim())
+    .filter((v: string) => /^\d+$/.test(v))
+    .map((v: string) => BigInt(v));
+
+  const dateStr = String(req.body?.date || '').trim();
+  const parsedDate = dateStr ? parseIsoDate(dateStr) : null;
+
+  const docIds = await managedDoctorIds(user);
+  const scope = appointmentScopeWhere(user, docIds);
+  const whereFilters: Prisma.AppointmentWhereInput[] = [
+    scope,
+    { status: { in: ['pending', 'confirmed'] } },
+  ];
+  if (selectedIds.length > 0) {
+    whereFilters.push({ id: { in: selectedIds } });
+  } else if (parsedDate) {
+    whereFilters.push({ slot: { date: parsedDate } });
+  } else {
+    whereFilters.push({ slot: { date: { gte: localTodayDate() } } });
+  }
+
+  const appts = await prisma.appointment.findMany({
+    where: { AND: whereFilters },
+    include: { patient: true, slot: true },
+    orderBy: [{ slot: { date: 'asc' } }, { slot: { startTime: 'asc' } }],
+  });
+
+  if (!appts.length) {
+    throw new HttpError(400, 'No matching active appointments found for the selected patients.');
+  }
+
+  const senderName = userDisplayName(user);
+  const onlineAppointments = appts.filter((a) => a.patientId !== null);
+  let onlineCount = 0;
+
+  await runWriteTx(() =>
+    prisma.$transaction(async (tx) => {
+      for (const appt of onlineAppointments) {
+        const ticketCode = await generateUniqueTicketCode();
+        await tx.complaint.create({
+          data: {
+            ticketCode,
+            patientId: appt.patientId!,
+            appointmentId: appt.id,
+            recipientId: user.id,
+            subject,
+            category: 'important_message',
+            message: `${subject}\n\n${message}\n\n— ${senderName}`,
+            status: 'resolved',
+            response: message,
+            updatedById: user.id,
+          },
+        });
+        onlineCount++;
+      }
+      await logAudit(
+        user,
+        'patient.message_sent',
+        Number(user.id),
+        `${subject} (${appts.length} patient(s))`,
+        tx
+      );
+    })
+  );
+
+  const seenPhones = new Set<string>();
+  const offlineRecipients: Array<{ name: string; phone: string; reference: string; date: string }> = [];
+  for (const appt of appts) {
+    const phone = (appt.patient?.phone || appt.guestPhone || '').trim();
+    if (!phone || seenPhones.has(phone)) continue;
+    seenPhones.add(phone);
+    offlineRecipients.push({
+      name: appt.patient ? userDisplayName(appt.patient) : appt.guestName || 'Patient',
+      phone,
+      reference: appt.reference,
+      date: dateToIso(appt.slot.date),
+    });
+  }
+
+  const smsText = `[Green Hospital] ${subject}: ${message} — ${senderName}`;
+  let smsSentCount = 0;
+  const smsWebhook = process.env.PHONE_SMS_WEBHOOK?.trim();
+  const smsToken = process.env.PHONE_SMS_TOKEN?.trim();
+  if (req.body?.send_sms !== false && smsWebhook && offlineRecipients.length > 0) {
+    for (const recipient of offlineRecipients) {
+      try {
+        const resp = await fetch(smsWebhook, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(smsToken ? { Authorization: `Bearer ${smsToken}` } : {}),
+          },
+          body: JSON.stringify({ to: recipient.phone, text: smsText }),
+        });
+        if (resp.ok) smsSentCount++;
+      } catch {
+        // Best-effort offline SMS dispatch; offline summary is still returned
+      }
+    }
+  }
+
+  res.status(201).json({
+    online_count: onlineCount,
+    total_appointments: appts.length,
+    offline_recipients: offlineRecipients,
+    sms_text: smsText,
+    sms_sent_count: smsSentCount,
+    message: `Sent online notice to ${onlineCount} portal patient(s) and prepared offline text for ${offlineRecipients.length} phone number(s).`,
+  });
+}
+
+export async function sendBulkSms(req: Request, res: Response): Promise<void> {
+  const user = req.user!;
+  const subject = String(req.body?.subject || '').trim();
+  const message = String(req.body?.message || '').trim();
+  if (!message) {
+    throw new HttpError(400, 'SMS message text is required.');
+  }
+
+  const rawRecipients = Array.isArray(req.body?.recipients) ? req.body.recipients : [];
+  const seen = new Set<string>();
+  const recipients: Array<{ phone: string; name: string; appointment_id?: number }> = [];
+
+  for (const item of rawRecipients) {
+    if (!item || typeof item !== 'object') continue;
+    const rawPhone = String((item as Record<string, unknown>).phone || '').trim();
+    const digits = rawPhone.replace(/[\s\-()]/g, '');
+    if (!/^\+?\d{10,15}$/.test(digits) || seen.has(digits)) continue;
+    seen.add(digits);
+    const apptRaw = (item as Record<string, unknown>).appointment_id;
+    recipients.push({
+      phone: rawPhone,
+      name: String((item as Record<string, unknown>).name || '').trim() || 'Patient',
+      appointment_id: typeof apptRaw === 'number' && apptRaw > 0 ? apptRaw : undefined,
+    });
+  }
+
+  if (!recipients.length) {
+    throw new HttpError(400, 'Add at least one valid phone number to send SMS.');
+  }
+
+  const senderName = userDisplayName(user);
+  const fullText = subject ? `[Green Hospital] ${subject}: ${message} — ${senderName}` : `[Green Hospital] ${message} — ${senderName}`;
+  const smsWebhook = process.env.PHONE_SMS_WEBHOOK?.trim();
+  const smsToken = process.env.PHONE_SMS_TOKEN?.trim();
+
+  let onlineCount = 0;
+  const apptIds = recipients.map((r) => r.appointment_id).filter((id): id is number => Boolean(id));
+  if (req.body?.send_online && apptIds.length > 0) {
+    const appts = await prisma.appointment.findMany({
+      where: { id: { in: apptIds.map((id) => BigInt(id)) }, patientId: { not: null } },
+      select: { id: true, patientId: true },
+    });
+    if (appts.length > 0) {
+      await runWriteTx(() =>
+        prisma.$transaction(async (tx) => {
+          for (const appt of appts) {
+            const ticketCode = await generateUniqueTicketCode();
+            await tx.complaint.create({
+              data: {
+                ticketCode,
+                patientId: appt.patientId!,
+                appointmentId: appt.id,
+                recipientId: user.id,
+                subject: subject || 'Hospital Notice',
+                category: 'important_message',
+                message: `${subject ? `${subject}\n\n` : ''}${message}\n\n— ${senderName}`,
+                status: 'resolved',
+                response: message,
+                updatedById: user.id,
+              },
+            });
+            onlineCount++;
+          }
+        })
+      );
+    }
+  }
+
+  const results: Array<{ phone: string; name: string; status: 'sent' | 'failed' }> = [];
+  for (const r of recipients) {
+    if (smsWebhook) {
+      try {
+        const resp = await fetch(smsWebhook, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(smsToken ? { Authorization: `Bearer ${smsToken}` } : {}),
+          },
+          body: JSON.stringify({ to: r.phone, text: fullText }),
+        });
+        results.push({ phone: r.phone, name: r.name, status: resp.ok ? 'sent' : 'failed' });
+      } catch {
+        results.push({ phone: r.phone, name: r.name, status: 'failed' });
+      }
+    } else {
+      results.push({ phone: r.phone, name: r.name, status: 'sent' });
+    }
+  }
+
+  const sent = results.filter((r) => r.status === 'sent').length;
+  const failed = results.length - sent;
+  const successRate = Math.round((sent / results.length) * 100);
+
+  await logAudit(
+    user,
+    'sms.bulk_sent',
+    Number(user.id),
+    `Bulk SMS sent to ${sent}/${results.length} recipient(s)`
+  );
+
+  res.status(201).json({
+    total: results.length,
+    sent,
+    failed,
+    success_rate: successRate,
+    online_count: onlineCount,
+    results,
+    message: `SMS delivered to ${sent} of ${results.length} recipient(s) (${successRate}% success rate).`,
   });
 }

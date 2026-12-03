@@ -31,7 +31,7 @@ export default function DoctorRulesPage() {
   }, [id]);
 
   if (!meta || !draft) {
-    return <><div className="page-heading"><h1>Fees &amp; booking rules</h1></div>
+    return <><div className="page-heading"><h1>Fees &amp; Booking Rules</h1></div>
       {error ? <p className="form-errors" role="alert">{error}</p> : <LoadingScreen />}
     </>;
   }
@@ -65,7 +65,7 @@ export default function DoctorRulesPage() {
       return;
     }
     const fields = [
-      'designation', 'qualifications', 'initial_fee', 'followup_fee', 'followup_within_days',
+      'initial_fee', 'followup_fee', 'followup_within_days',
       'report_fee', 'report_within_days', 'is_available', 'booking_window_hours',
       'accepted_payment_methods', 'payment_policy', 'payment_deadline_hours', 'cancel_fee_mode', 'cancel_fee_value',
     ] as const;
@@ -84,7 +84,7 @@ export default function DoctorRulesPage() {
 
   return <>
     <div className="page-heading">
-      <div><h1>Fees &amp; booking rules</h1><p>{saved.full_doctor_title}</p></div>
+      <div><h1>Fees &amp; Booking Rules</h1><p>{saved.full_doctor_title}</p></div>
       <div className="heading-actions">
         <Link className="button button-outline" to={`/schedules?doctor=${saved.id}`}>Schedule</Link>
         {meta.is_admin && <Link className="button button-outline" to={`/staff/${saved.user_id}`}>Staff profile</Link>}
@@ -103,7 +103,7 @@ export default function DoctorRulesPage() {
         </div>
       </section>
       <section aria-labelledby="booking-payment">
-        <h2 id="booking-payment">Booking &amp; payment</h2>
+        <h2 id="booking-payment">Booking &amp; Payment</h2>
         <div className="form-grid two-col">
           <div className="form-group full workflow-options"><label>
             <input type="checkbox" checked={draft.is_available} onChange={(e) => update('is_available', e.target.checked)} />
@@ -143,17 +143,6 @@ export default function DoctorRulesPage() {
           </label>
           {numberField('cancel_fee_value', draft.cancel_fee_mode === 'percent' ? 'Fee (%)' : 'Fee (BDT)',
             { max: draft.cancel_fee_mode === 'percent' ? 100 : undefined, step: 0.01, hint: 'Enter 0 to waive the fee.' })}
-        </div>
-      </section>
-      <section aria-labelledby="doctor-profile">
-        <h2 id="doctor-profile">Public profile</h2>
-        <div className="form-grid two-col">
-          <label className="form-group">Designation
-            <input className="field-control" value={draft.designation} onChange={(e) => update('designation', e.target.value)} />
-          </label>
-          <label className="form-group full">Qualifications
-            <textarea rows={3} className="field-control" value={draft.qualifications} onChange={(e) => update('qualifications', e.target.value)} />
-          </label>
         </div>
       </section>
       {error && <p className="form-errors" role="alert">{error}</p>}

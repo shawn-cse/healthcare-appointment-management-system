@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { ManagementTable } from '../components/ManagementTable.tsx';
-import { LoadingScreen, StatusPill } from '../components/UI.tsx';
+import { LoadingScreen } from '../components/UI.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Chamber } from '../types/index.ts';
@@ -122,8 +122,6 @@ export default function RoomsPage() {
               cell: (room) => room.doctors?.length ? <details><summary>{room.doctors.length} {room.doctors.length === 1 ? 'doctor' : 'doctors'}</summary>
                 {room.doctors.map((doctor) => <p key={doctor.id}><strong>{doctor.name}</strong> {(doctor.schedules ?? []).map((period) => `${period.weekday_short} ${period.start_time_12h}`).join(', ')}</p>)}
               </details> : 'Unassigned' },
-            { heading: 'Status', value: (room) => room.is_active ? 'Active' : 'Inactive',
-              cell: (room) => <StatusPill status={room.is_active ? 'confirmed' : 'cancelled'} label={room.is_active ? 'Active' : 'Inactive'} /> },
             { heading: 'Actions', value: () => '', cell: (room) => <button className="button button-small button-outline" type="button" onClick={() => openEdit(room)}>Edit room</button> },
           ]} />}
       </div>

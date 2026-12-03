@@ -286,7 +286,7 @@ async function getReportData(req: Request) {
       appointment: scope,
       processedAt: { gte: localStartUtc(start, midnight), lt: localStartUtc(addDaysDate(end, 1), midnight) },
       OR: [{ kind: 'charge', status: 'verified' }, { kind: 'refund', status: 'refunded' }],
-      ...(['cash', 'online', 'bank'].includes(method) ? { method } : {}),
+      ...(['cash', 'online'].includes(method) ? { method } : {}),
     }, include: { appointment: { include: { slot: { include: { doctor: { include: { user: true, department: true } } } } } } }, orderBy: [{ processedAt: 'desc' }, { id: 'desc' }] }),
     prisma.doctorProfile.findMany({
       where: allDocIds === null ? {} : { id: { in: allDocIds } },
@@ -646,7 +646,6 @@ export async function exportAuditCsv(req: Request, res: Response): Promise<void>
     where,
     include: { actor: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 1000,
   });
 
   const rows = [

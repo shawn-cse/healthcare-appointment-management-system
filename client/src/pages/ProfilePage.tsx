@@ -11,6 +11,21 @@ const combineCredentials = (qual?: string | null, exp?: string | null) =>
     .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
     .join('\n');
 
+function calculateAgeFromDob(dobStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dobStr || '').trim());
+  if (!match) return '';
+  const birthYear = Number(match[1]);
+  const birthMonth = Number(match[2]) - 1;
+  const birthDay = Number(match[3]);
+  const today = new Date();
+  let age = today.getFullYear() - birthYear;
+  const monthDiff = today.getMonth() - birthMonth;
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDay)) {
+    age -= 1;
+  }
+  return age >= 0 ? `${age} years` : '';
+}
+
 export default function ProfilePage() {
   const { user, setUserState, refreshMe, logout } = useAuth();
   const { showToast } = useToast();
@@ -33,8 +48,6 @@ export default function ProfilePage() {
   );
   const [registration, setRegistration] = useState(user?.doctor_profile?.registration_number || '');
   const [gender, setGender] = useState(user?.gender || '');
-  const [codeSent, setCodeSent] = useState(false);
-  const [code, setCode] = useState('');
   const [saving, setSaving] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -147,29 +160,10 @@ export default function ProfilePage() {
         <div>
           <p className="eyebrow">ACCOUNT SETTINGS</p>
           <h1>Profile Settings</h1>
-          {user.age !== null && <p>Age {user.age}</p>}
           <p>Update your personal contact details, portal username, display photo, and password.</p>
         </div>
       </div>
 
-      {user.role === 'patient' && <section className="panel padded-panel">
-        <h2>Phone verification</h2>
-        <p>{user.phone_verified ? 'Your phone is verified.' : 'Verify your saved phone number to link eligible past appointments.'}</p>
-        {!user.phone_verified && <button className="button button-outline" type="button" onClick={async () => {
-          try { await api.post('/auth/phone/send-code'); setCodeSent(true); showToast('Verification code sent.', 'success'); }
-          catch (err) { showToast(getApiErrorMessage(err, 'Could not send the verification code.'), 'error'); }
-        }}>Send verification code</button>}
-        {codeSent && !user.phone_verified && <form className="form-grid" onSubmit={async (event) => {
-          event.preventDefault();
-          try {
-            const { data } = await api.post<{ linked: number }>('/auth/phone/verify', { code });
-            await refreshMe(); setCodeSent(false); showToast(`Phone verified. ${data.linked} historical appointments linked.`, 'success');
-          } catch (err) { showToast(getApiErrorMessage(err, 'Could not verify the code.'), 'error'); }
-        }}>
-          <label className="form-group">Verification code<input className="field-control" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={code} onChange={(e) => setCode(e.target.value)} /></label>
-          <button className="button button-primary">Verify phone</button>
-        </form>}
-      </section>}
       <div className="panel" style={{ maxWidth: 820, padding: 24 }}>
         <form onSubmit={handleSubmit} onInput={() => { dirtyRef.current = true; }} onChange={() => { dirtyRef.current = true; }} className="form-grid two-col">
           <h2 className="form-group full">Personal Information</h2>
@@ -233,9 +227,24 @@ export default function ProfilePage() {
             <GreenDatePicker
               id="pr-dob"
               value={dob}
-              onChange={setDob}
+              onChange={(val) => {
+                dirtyRef.current = true;
+                setDob(val);
+              }}
               isDob
               required={user.role === 'patient'}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="pr-age">Age</label>
+            <input
+              id="pr-age"
+              type="text"
+              className="field-control"
+              value={calculateAgeFromDob(dob)}
+              placeholder="Calculated from Date of Birth"
+              readOnly
             />
           </div>
 

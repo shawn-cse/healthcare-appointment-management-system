@@ -9,6 +9,9 @@ router.use(authenticateSupport);
 
 router.get('/', asyncHandler(c.listComplaints));
 router.get('/recipients', requireRoles('admin', 'doctor', 'receptionist'), asyncHandler(c.listRecipients));
+router.get('/patient-targets', authenticate, requireRoles('doctor', 'receptionist', 'admin'), asyncHandler(c.listPatientMessageTargets));
+router.post('/patient-message', authenticate, requireRoles('doctor', 'receptionist', 'admin'), asyncHandler(c.sendPatientMessage));
+router.post('/bulk-sms', authenticate, requireRoles('doctor', 'receptionist', 'admin'), asyncHandler(c.sendBulkSms));
 router.get('/:id/attachments/:kind', asyncHandler(c.downloadAttachment));
 router.post(
   '/',

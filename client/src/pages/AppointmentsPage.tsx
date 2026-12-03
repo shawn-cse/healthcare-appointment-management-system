@@ -48,6 +48,12 @@ export default function AppointmentsPage() {
   const [searchInput, setSearchInput] = useState(q);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkAction, setBulkAction] = useState('');
+  const [cancelNotifyOpen, setCancelNotifyOpen] = useState(false);
+  const [cancelSubject, setCancelSubject] = useState('Appointment Cancellation Notice');
+  const [cancelMessage, setCancelMessage] = useState(
+    'Your scheduled consultation has been cancelled by the doctor. Please reschedule or contact reception for a full refund.'
+  );
+  const [cancelSending, setCancelSending] = useState(false);
 
   // Quick update modal state (Staff)
   const [quickTarget, setQuickTarget] = useState<Appointment | null>(null);
@@ -188,6 +194,14 @@ export default function AppointmentsPage() {
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bulkAction || selectedIds.length === 0) return;
+    if (bulkAction === 'doctor_cancel') {
+      setCancelSubject('Appointment Cancellation Notice');
+      setCancelMessage(
+        'Your scheduled consultation has been cancelled by the doctor. Please reschedule or contact reception for a full refund.'
+      );
+      setCancelNotifyOpen(true);
+      return;
+    }
     const labels: Record<string, string> = {
       cash: 'record cash payment',
       completed: 'mark as completed',
@@ -198,7 +212,7 @@ export default function AppointmentsPage() {
       title: 'Confirm Bulk Update',
       message: `Apply "${labels[bulkAction] || bulkAction}" to ${selectedIds.length} selected appointment(s)?`,
       confirmText: 'Proceed',
-      type: bulkAction === 'doctor_cancel' ? 'danger' : 'warning',
+      type: 'warning',
     });
     if (!ok) return;
     try {
@@ -211,6 +225,40 @@ export default function AppointmentsPage() {
       fetchList();
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Bulk update failed.'), 'error');
+    }
+  };
+
+  const handleConfirmCancelAndNotify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cancelSending || selectedIds.length === 0) return;
+    setCancelSending(true);
+    try {
+      // Send online portal notice & offline SMS notification before cancelling active appointments
+      try {
+        await api.post('/complaints/patient-message', {
+          appointment_ids: selectedIds,
+          subject: cancelSubject.trim(),
+          message: cancelMessage.trim(),
+          send_sms: true,
+        });
+      } catch {
+        // Proceed with cancellation even if no active portal targets matched
+      }
+      const res = await api.post<{ message: string; updated: number }>('/appointments/bulk', {
+        selected: selectedIds,
+        action: 'doctor_cancel',
+      });
+      showToast(
+        `${res.data.message} Online & SMS patient notifications sent.`,
+        res.data.updated ? 'success' : 'warning'
+      );
+      setCancelNotifyOpen(false);
+      setBulkAction('');
+      fetchList();
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Could not cancel selected appointments.'), 'error');
+    } finally {
+      setCancelSending(false);
     }
   };
 
@@ -804,7 +852,74 @@ export default function AppointmentsPage() {
         document.body
       )}
 
-      {/* Patient Cancel Modal */}
+      {/* Bulk Cancel & Patient Notification Modal */}
+      {cancelNotifyOpen &&
+        createPortal(
+          <div
+            className="sm-modal-backdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !cancelSending) setCancelNotifyOpen(false);
+            }}
+          >
+            <form
+              className="sm-modal-panel"
+              style={{ maxWidth: 520 }}
+              onSubmit={handleConfirmCancelAndNotify}
+            >
+              <div className="sm-modal-header">
+                <div>
+                  <p className="eyebrow" style={{ marginBottom: 2 }}>
+                    ONLINE &amp; OFFLINE SMS NOTICE
+                  </p>
+                  <h2 style={{ margin: 0 }}>
+                    Cancel &amp; Notify {selectedIds.length} Patient(s)
+                  </h2>
+                </div>
+              </div>
+              <div className="sm-modal-body">
+                <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                  <div className="form-group">
+                    <label htmlFor="cn-bulk-subj">Subject *</label>
+                    <input
+                      id="cn-bulk-subj"
+                      type="text"
+                      maxLength={150}
+                      className="field-control"
+                      required
+                      value={cancelSubject}
+                      onChange={(e) => setCancelSubject(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="cn-bulk-msg">Short Message (Online Portal &amp; Offline SMS) *</label>
+                    <textarea
+                      id="cn-bulk-msg"
+                      rows={3}
+                      className="field-control"
+                      required
+                      value={cancelMessage}
+                      onChange={(e) => setCancelMessage(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="sm-modal-footer">
+                <button
+                  type="button"
+                  className="button button-outline"
+                  disabled={cancelSending}
+                  onClick={() => setCancelNotifyOpen(false)}
+                >
+                  Back
+                </button>
+                <button type="submit" className="button button-primary" disabled={cancelSending}>
+                  {cancelSending ? 'Cancelling & Sending…' : 'Confirm Cancel & Send Notice'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

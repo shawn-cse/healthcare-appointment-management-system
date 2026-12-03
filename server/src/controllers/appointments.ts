@@ -608,7 +608,7 @@ export async function patientLookup(req: Request, res: Response): Promise<void> 
   }
   const account = await prisma.user.findFirst({
     where: { role: 'patient', phone, isActive: true },
-    select: { id: true, firstName: true, lastName: true, username: true, dob: true, gender: true, phoneVerifiedAt: true },
+    select: { id: true, firstName: true, lastName: true, username: true, dob: true, gender: true, address: true, phoneVerifiedAt: true },
   });
   if (!account) {
     res.json({ patient: null });
@@ -629,6 +629,7 @@ export async function patientLookup(req: Request, res: Response): Promise<void> 
       username: account.username,
       age,
       gender: account.gender || '',
+      address: account.address || '',
       phone_verified: Boolean(account.phoneVerifiedAt),
     },
   });

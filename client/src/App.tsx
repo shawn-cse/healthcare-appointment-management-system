@@ -27,9 +27,11 @@ import { WeeklyFormPage } from './pages/ScheduleFormsPage.tsx';
 const AppointmentDetailPage = lazy(() => import('./pages/AppointmentDetailPage.tsx'));
 const AppointmentsPage = lazy(() => import('./pages/AppointmentsPage.tsx'));
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage.tsx'));
+const BulkSmsPage = lazy(() => import('./pages/BulkSmsPage.tsx'));
 const ComplaintQueuePage = lazy(() => import('./pages/ComplaintQueuePage.tsx'));
 const DepartmentsPage = lazy(() => import('./pages/DepartmentsPage.tsx'));
 const DoctorRulesPage = lazy(() => import('./pages/DoctorRulesPage.tsx'));
+const PatientsPage = lazy(() => import('./pages/PatientsPage.tsx'));
 const RefundsPage = lazy(() => import('./pages/RefundsPage.tsx'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage.tsx'));
 const RoomsPage = lazy(() => import('./pages/RoomsPage.tsx'));
@@ -178,6 +180,14 @@ export default function App() {
             }
           />
           <Route
+            path="/patients"
+            element={
+              <RequireRole roles={['admin']}>
+                <PatientsPage />
+              </RequireRole>
+            }
+          />
+          <Route
             path="/rooms"
             element={
               <RequireRole roles={['admin']}>
@@ -195,9 +205,6 @@ export default function App() {
           />
           <Route
             path="/finance/commission" element={<RequireRole roles={['admin']}><CommissionPage /></RequireRole>}
-          />
-          <Route
-            path="/service/support" element={<RequireRole roles={['admin']}><ComplaintQueuePage support /></RequireRole>}
           />
           <Route
             path="/payments"
@@ -233,8 +240,16 @@ export default function App() {
           <Route
             path="/service/complaints"
             element={
-              <RequireRole roles={['admin', 'doctor', 'receptionist']}>
+              <RequireRole roles={['admin', 'doctor']}>
                 <ComplaintQueuePage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/bulk-sms"
+            element={
+              <RequireRole roles={['admin', 'doctor', 'receptionist']}>
+                <BulkSmsPage />
               </RequireRole>
             }
           />

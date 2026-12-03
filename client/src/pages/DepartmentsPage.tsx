@@ -80,6 +80,7 @@ export default function DepartmentsPage() {
     try {
       const { data } = await api.post<{ department: Department; message: string }>(`/catalog/departments/${department.id}/toggle`);
       setDepartments((current) => current.map((item) => item.id === department.id ? { ...item, ...data.department, doctor_count: item.doctor_count } : item));
+      setEditing((current) => (current && current.id === department.id ? { ...current, ...data.department } : current));
       showToast(data.message, 'success');
     } catch (err) { showToast(getApiErrorMessage(err, 'Could not change department status.'), 'error'); }
     finally { setChangingId(undefined); }
@@ -107,11 +108,9 @@ export default function DepartmentsPage() {
             { heading: 'Doctors', value: (d) => d.doctor_count || 0 },
             { heading: 'Status', value: (d) => d.is_active ? 'Active' : 'Inactive',
               cell: (d) => <StatusPill status={d.is_active ? 'confirmed' : 'cancelled'} label={d.is_active ? 'Active' : 'Inactive'} /> },
-            { heading: 'Actions', value: () => '', cell: (d) => <div className="consultation-times">
+            { heading: 'Actions', value: () => '', cell: (d) => (
               <button className="button button-small button-outline" type="button" onClick={() => openEdit(d)}>Edit</button>
-              <button className="button button-small button-outline" type="button" disabled={changingId !== undefined}
-                onClick={() => void toggleDepartment(d)}>{changingId === d.id ? 'Updating?' : d.is_active ? 'Deactivate' : 'Activate'}</button>
-            </div> },
+            ) },
           ]} />}
       </div>
 
@@ -167,17 +166,33 @@ export default function DepartmentsPage() {
               </div>
             </div>
 
-            <div className="sm-modal-footer">
-              <button
-                type="button"
-                className="button button-outline"
-                onClick={() => setModalOpen(false)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="button button-primary" disabled={saving}>
-                {saving ? 'Saving...' : 'Save Department'}
-              </button>
+            <div className="sm-modal-footer" style={{ justifyContent: editing ? 'space-between' : 'flex-end' }}>
+              {editing && (
+                <button
+                  type="button"
+                  className="button button-outline"
+                  disabled={changingId !== undefined || saving}
+                  onClick={() => void toggleDepartment(editing)}
+                >
+                  {changingId === editing.id
+                    ? 'Updating…'
+                    : editing.is_active
+                      ? 'Deactivate'
+                      : 'Activate'}
+                </button>
+              )}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => setModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="button button-primary" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Department'}
+                </button>
+              </div>
             </div>
           </form>
         </div>,

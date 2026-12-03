@@ -105,10 +105,21 @@ export default function DashboardPage() {
   }, [searchParams, setSearchParams, showToast]);
 
   useEffect(() => {
-    api
-      .get<DashboardResponse>('/dashboard')
-      .then((res) => setData(res.data))
-      .catch(() => setError(true));
+    let active = true;
+    const load = () => {
+      api
+        .get<DashboardResponse>('/dashboard')
+        .then((res) => { if (active) setData(res.data); })
+        .catch(() => { if (active) setError(true); });
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    window.addEventListener('focus', load);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', load);
+    };
   }, []);
 
   if (error) return <><p role="alert">The dashboard could not load. Refresh the page to try again.</p></>;
@@ -121,158 +132,196 @@ export default function DashboardPage() {
     );
   }
 
+  const fullName =
+    [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
+    user.display_name ||
+    user.username;
+
   if (user.role === 'patient') {
-    const upcoming = (data.upcoming || []).slice(0, 4);
+    const upcoming = (data.upcoming || []).slice(0, 5);
+    const unpaid = data.unpaid_appointments || [];
+    const history = (data.history || []).slice(0, 3);
+    const updates = (data.notifications || []).slice(0, 5);
+
     return (
-      <>
-        <div className="dashboard-page patient-dashboard">
-          <div className="page-heading">
-            <div>
-              <p className="eyebrow">PATIENT PORTAL</p>
-              <h1>Good to see you, {user.first_name || user.display_name}.</h1>
-              <p>
-                Your healthcare appointments, clinical consultations, and hospital support in one
-                place.
-              </p>
-            </div>
-            <div className="heading-actions">
-              <Link className="button button-primary" to="/doctors">
-                <Icon id="ic-plus" /> Book New Appointment
-              </Link>
-            </div>
+      <div className="dashboard-page patient-dashboard pd-compact">
+        <div className="page-heading pd-head">
+          <div>
+            <p className="eyebrow">PATIENT PORTAL</p>
+            <h1>Good to see you, {fullName}.</h1>
           </div>
-
-          {!!data.unpaid_appointments?.length && <section className="panel padded-panel" style={{ marginBottom: 20 }}>
-            <h2>Unpaid appointments</h2><ul>{data.unpaid_appointments.map((appt) => <li key={appt.id}>
-              <Link to={`/appointments/${appt.id}`}>{appt.reference} - {appt.doctor.name}</Link> Tk. {appt.fee.toFixed(2)}
-            </li>)}</ul>
-          </section>}
-
-          <div className="content-columns" style={{ marginBottom: 22 }}>
-            <div className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2>Upcoming Appointments</h2>
-                  <p>Your next scheduled visits and room locations</p>
-                </div>
-                <Link className="text-link" to="/appointments">
-                  View all appointments <Icon id="ic-arrow" />
-                </Link>
-              </div>
-
-              <div className="appointment-feed">
-                {upcoming.length ? (
-                  upcoming.map((a) => {
-                    const dt = new Date(`${a.slot.date}T00:00:00`);
-                    const day = String(dt.getDate()).padStart(2, '0');
-                    const month = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(dt);
-                    return (
-                      <Link key={a.id} className="appointment-item" to={`/appointments/${a.id}`}>
-                        <div className="date-box">
-                          <b>{day}</b>
-                          <small>{month}</small>
-                        </div>
-                        <div className="appointment-main">
-                          <strong>{a.doctor.full_doctor_title || `Dr. ${a.doctor.name}`}</strong>
-                          <span>
-                            {a.doctor.department?.name || 'General Consultation'} · {a.slot.start_time_12h}
-                          </span>
-                          <small>
-                            Ref: {a.reference} · Room: {a.doctor.active_room || 'Not assigned'}
-                          </small>
-                        </div>
-                        <StatusPill status={a.status} label={a.status_display} />
-                      </Link>
-                    );
-                  })
-                ) : (
-                  <div className="empty-state">
-                    <span className="empty-icon">
-                      <Icon id="ic-calendar" />
-                    </span>
-                    <h3>No upcoming appointments</h3>
-                    <p>
-                      You have no active consultations booked. Find a specialist doctor and choose a
-                      convenient time slot.
-                    </p>
-                    <Link className="button button-primary button-sm" to="/doctors">
-                      <Icon id="ic-stethoscope" /> Find a Specialist Doctor
-                    </Link>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="side-stack">
-              <div className="feature-panel">
-                <div className="feature-ring">
-                  <Icon id="ic-stethoscope" />
-                </div>
-                <p className="eyebrow">SPECIALIST CARE</p>
-                <h2>Need to see a doctor?</h2>
-                <p>
-                  Explore medical departments, consultant schedules, and book direct consultations
-                  at Green Hospital, Mirpur.
-                </p>
-                <Link className="button button-white" to="/doctors">
-                  Browse All Doctors <Icon id="ic-arrow" />
-                </Link>
-              </div>
-
-              <div className="panel support-card">
-                <span className="support-card-icon">
-                  <Icon id="ic-help" />
-                </span>
-                <div>
-                  <h3>Complaint &amp; Support</h3>
-                  <p>
-                    Need help with your visit, reports, or wish to file a concern? Our patient team
-                    responds within 24 hours.
-                  </p>
-                  <Link className="text-link" to="/complaints">
-                    Open Support Desk <Icon id="ic-arrow" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="metric-grid three-metrics">
-            <div className="metric-card">
-              <div className="metric-top">
-                <span>Completed Visits</span>
-                <span className="metric-icon blue">
-                  <Icon id="ic-check" />
-                </span>
-              </div>
-              <strong>{data.counts.completed ?? 0}</strong>
-              <small>Consultation history</small>
-            </div>
-
-            <div className="metric-card">
-              <div className="metric-top">
-                <span>Upcoming Consultations</span>
-                <span className="metric-icon green">
-                  <Icon id="ic-calendar" />
-                </span>
-              </div>
-              <strong>{data.counts.upcoming ?? 0}</strong>
-              <small>Scheduled appointments</small>
-            </div>
-
-            <div className="metric-card">
-              <div className="metric-top">
-                <span>Active Support Tickets</span>
-                <span className="metric-icon amber">
-                  <Icon id="ic-help" />
-                </span>
-              </div>
-              <strong>{data.counts.complaints ?? 0}</strong>
-              <small>In review or inquiry</small>
-            </div>
+          <div className="heading-actions">
+            <Link className="button button-outline button-sm" to="/complaints">
+              <Icon id="ic-help" /> Support
+            </Link>
+            <Link className="button button-primary button-sm" to="/doctors">
+              <Icon id="ic-plus" /> Book Appointment
+            </Link>
           </div>
         </div>
-      </>
+
+        <div className="pd-metrics">
+          <Link to="/appointments" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Upcoming</span>
+              <span className="metric-icon green"><Icon id="ic-calendar" /></span>
+            </div>
+            <strong>{data.counts.upcoming ?? 0}</strong>
+            <small>Scheduled visits</small>
+          </Link>
+
+          <Link to="/payments" className={`metric-card pd-metric${unpaid.length > 0 ? ' pd-metric-warn' : ''}`}>
+            <div className="metric-top">
+              <span>Unpaid</span>
+              <span className="metric-icon amber"><Icon id="ic-wallet" /></span>
+            </div>
+            <strong>{unpaid.length}</strong>
+            <small>{unpaid.length > 0 ? 'Action needed' : 'All settled'}</small>
+          </Link>
+
+          <Link to="/appointments?status=completed" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Completed</span>
+              <span className="metric-icon blue"><Icon id="ic-check" /></span>
+            </div>
+            <strong>{data.counts.completed ?? 0}</strong>
+            <small>Past visits</small>
+          </Link>
+
+          <Link to="/complaints" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Support</span>
+              <span className="metric-icon amber"><Icon id="ic-help" /></span>
+            </div>
+            <strong>{data.counts.complaints ?? 0}</strong>
+            <small>Open tickets</small>
+          </Link>
+        </div>
+
+        {unpaid.length > 0 && (
+          <section className="panel pd-unpaid-bar" aria-label="Pending payments">
+            <div className="pd-unpaid-label">
+              <Icon id="ic-alert" />
+              <strong>Pending Payment ({unpaid.length})</strong>
+            </div>
+            <div className="pd-unpaid-items">
+              {unpaid.slice(0, 3).map((appt) => (
+                <Link key={appt.id} to={`/appointments/${appt.id}`} className="pd-unpaid-chip">
+                  <span>{appt.reference}</span>
+                  <span>{appt.doctor.full_doctor_title || appt.doctor.name}</span>
+                  <b>Tk. {Math.round(appt.fee)}</b>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div className="pd-grid">
+          <section className="panel pd-panel">
+            <div className="panel-header">
+              <div>
+                <h2>Upcoming Appointments</h2>
+                <p>Live schedule, room &amp; queue status</p>
+              </div>
+              <Link className="text-link" to="/appointments">
+                All <Icon id="ic-arrow" />
+              </Link>
+            </div>
+
+            <div className="appointment-feed pd-feed">
+              {upcoming.length ? (
+                upcoming.map((a) => {
+                  const dt = new Date(`${a.slot.date}T00:00:00`);
+                  const day = String(dt.getDate()).padStart(2, '0');
+                  const month = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(dt);
+                  return (
+                    <Link key={a.id} className="appointment-item pd-appt-row" to={`/appointments/${a.id}`}>
+                      <div className="date-box">
+                        <b>{day}</b>
+                        <small>{month}</small>
+                      </div>
+                      <div className="appointment-main">
+                        <strong>{a.doctor.full_doctor_title || `Dr. ${a.doctor.name}`}</strong>
+                        <span>
+                          {a.doctor.department?.name || 'Consultation'} · {a.slot.start_time_12h}
+                        </span>
+                        <small>
+                          {a.reference} · {a.doctor.active_room ? `Room ${a.doctor.active_room}` : 'Room TBA'}
+                          {a.serial_number ? ` · Queue #${a.serial_number}` : ''}
+                        </small>
+                      </div>
+                      <StatusPill status={a.status} label={a.status_display} />
+                    </Link>
+                  );
+                })
+              ) : (
+                <div className="empty-state pd-empty">
+                  <span className="empty-icon"><Icon id="ic-calendar" /></span>
+                  <h3>No upcoming appointments</h3>
+                  <p>Book a specialist consultation to see your live queue and room details here.</p>
+                  <Link className="button button-primary button-sm" to="/doctors">
+                    <Icon id="ic-stethoscope" /> Find a Doctor
+                  </Link>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <div className="pd-side">
+            <section className="panel pd-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Recent Activity</h2>
+                  <p>Bookings, refunds &amp; support updates</p>
+                </div>
+              </div>
+              {updates.length ? (
+                <ul className="pd-activity-list">
+                  {updates.map((item) => (
+                    <li key={item.id}>
+                      <Link to={item.link}>
+                        <span>{item.label}</span>
+                        <time dateTime={item.date}>{formatDateTime(item.date)}</time>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="pd-muted-note">No recent updates yet.</p>
+              )}
+            </section>
+
+            <section className="panel pd-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Recent Visits</h2>
+                  <p>Latest completed consultations</p>
+                </div>
+                <Link className="text-link" to="/appointments">
+                  History <Icon id="ic-arrow" />
+                </Link>
+              </div>
+              {history.length ? (
+                <ul className="pd-history-list">
+                  {history.map((h) => (
+                    <li key={h.id}>
+                      <Link to={`/appointments/${h.id}`}>
+                        <div>
+                          <strong>{h.doctor.full_doctor_title || `Dr. ${h.doctor.name}`}</strong>
+                          <small>{h.doctor.department?.name || 'Consultation'} · {formatLongDate(h.slot.date)}</small>
+                        </div>
+                        <span className="pd-ref-tag">{h.reference}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="pd-muted-note">No completed visits recorded yet.</p>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -280,8 +329,11 @@ export default function DashboardPage() {
   if (user.role === 'admin') {
     const money = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT', currencyDisplay: 'code' });
     return <>
-      <div className="page-heading"><h1>Dashboard</h1>
-        <Link to="/reception/book" className="button button-primary"><Icon id="ic-plus" /> New Appointment</Link>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">ADMINISTRATION</p>
+          <h1>Good to see you, {fullName}.</h1>
+        </div>
       </div>
       <div className="metric-grid">
         {([['today', "Today's patients"], ['total', 'Total appointment bookings'], ['paid', 'Paid bookings'], ['unpaid', 'Unpaid bookings']]).map(([key, label]) =>
@@ -297,40 +349,164 @@ export default function DashboardPage() {
     </>;
   }
 
+  if (user.role === 'doctor') {
+    const doc = data.assigned_doctors?.[0];
+    const updates = (data.notifications || []).slice(0, 6);
+    const earnings = Number(data.counts.doctor_earnings || 0);
+    return (
+      <div className="dashboard-page pd-compact">
+        <div className="page-heading pd-head">
+          <div>
+            <p className="eyebrow">YOUR CLINIC</p>
+            <h1>
+              Good day, {/^dr\.?\s/i.test(fullName) ? fullName : `Dr. ${fullName}`}.
+            </h1>
+          </div>
+          <div className="heading-actions">
+            <Link to="/schedules" className="button button-outline button-sm">
+              <Icon id="ic-clock" /> My schedule
+            </Link>
+            <Link to="/appointments" className="button button-primary button-sm">
+              <Icon id="ic-calendar" /> Manage appointments
+            </Link>
+          </div>
+        </div>
+
+        <div className="pd-metrics">
+          <Link to="/appointments?date_preset=today" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Today&apos;s Patients</span>
+              <span className="metric-icon green"><Icon id="ic-users" /></span>
+            </div>
+            <strong>{data.counts.today ?? 0}</strong>
+            <small>Scheduled for today</small>
+          </Link>
+
+          <Link to="/appointments" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Upcoming</span>
+              <span className="metric-icon blue"><Icon id="ic-calendar" /></span>
+            </div>
+            <strong>{data.counts.upcoming ?? 0}</strong>
+            <small>Active reservations</small>
+          </Link>
+
+          <Link to="/appointments?status=completed" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Completed</span>
+              <span className="metric-icon blue"><Icon id="ic-check" /></span>
+            </div>
+            <strong>{data.counts.completed ?? 0}</strong>
+            <small>Total consultations</small>
+          </Link>
+
+          <Link to="/reports" className="metric-card pd-metric">
+            <div className="metric-top">
+              <span>Doctor Earnings</span>
+              <span className="metric-icon green"><Icon id="ic-wallet" /></span>
+            </div>
+            <strong>Tk. {Math.round(earnings).toLocaleString('en-BD')}</strong>
+            <small>Net consultation share</small>
+          </Link>
+        </div>
+
+        {doc && (
+          <section className="panel pd-unpaid-bar" style={{ background: '#f4faf6', borderColor: '#cce3d5' }} aria-label="Clinic assignment">
+            <div className="pd-unpaid-label" style={{ color: 'var(--forest-dark)' }}>
+              <Icon id="ic-stethoscope" />
+              <strong>{doc.department?.name || 'Department not assigned'}</strong>
+              {doc.active_room && <span>· {doc.active_room}</span>}
+              {doc.assigned_receptionist_name && <span>· Receptionist: {doc.assigned_receptionist_name}</span>}
+            </div>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--forest)' }}>
+              {doc.assigned_days_text}
+            </span>
+          </section>
+        )}
+
+        <div className="pd-grid">
+          <TodayQueue date={data.today} todayAppointments={todayAppointments} />
+
+          <div className="pd-side">
+            <section className="panel pd-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Recent Activity</h2>
+                  <p>Appointments, inquiries &amp; updates</p>
+                </div>
+              </div>
+              {updates.length ? (
+                <ul className="pd-activity-list">
+                  {updates.map((item) => (
+                    <li key={item.id}>
+                      <Link to={item.link}>
+                        <span>{item.label}</span>
+                        <time dateTime={item.date}>{formatDateTime(item.date)}</time>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="pd-muted-note">No recent updates yet.</p>
+              )}
+            </section>
+
+            <section className="panel pd-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Clinic Overview &amp; Actions</h2>
+                  <p>Inquiries, support &amp; settings</p>
+                </div>
+              </div>
+              <div className="mini-panel" style={{ marginBottom: 12 }}>
+                <div>
+                  <span>Pending Complaints</span>
+                  <strong>{data.counts.complaints ?? 0}</strong>
+                </div>
+                <div>
+                  <span>Doctor Support</span>
+                  <strong>{data.counts.support ?? 0}</strong>
+                </div>
+              </div>
+              <div className="pd-activity-list">
+                {user.doctor_profile_id && (
+                  <Link to={`/doctors/${user.doctor_profile_id}/rules`}>
+                    <span>Fees &amp; Booking rules</span>
+                    <Icon id="ic-arrow" />
+                  </Link>
+                )}
+                <Link to="/complaints">
+                  <span>Doctor support &amp; patient messages</span>
+                  <Icon id="ic-arrow" />
+                </Link>
+                <Link to="/reports">
+                  <span>My reports &amp; earnings</span>
+                  <Icon id="ic-arrow" />
+                </Link>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">
-            {user.role === 'doctor'
-                ? 'YOUR CLINIC'
-                : 'RECEPTION WORKSPACE'}
-          </p>
-          <h1>
-            {user.role === 'doctor'
-                ? `Good day, Dr. ${user.first_name || user.username}`
-                : 'Welcome to the front desk'}
-          </h1>
-          <p>
-            Here&apos;s the latest activity across{' '}
-            {user.role === 'doctor'
-              ? 'your clinic'
-              : user.role === 'receptionist'
-                ? 'your assigned doctors'
-                : 'Green Hospital'}
-            .
-          </p>
+          <p className="eyebrow">RECEPTION WORKSPACE</p>
+          <h1>Good to see you, {fullName}.</h1>
+          <p>Here&apos;s the latest activity across your assigned doctors.</p>
         </div>
-        {user.role !== 'doctor' && (
-          <Link to="/reception/book" className="button button-primary">
-            <Icon id="ic-plus" /> New appointment
-          </Link>
-        )}
+        <Link to="/reception/book" className="button button-primary">
+          <Icon id="ic-plus" /> New appointment
+        </Link>
       </div>
 
       <Updates items={data.notifications} />
       {!!data.assigned_doctors?.length && <section className="panel padded-panel dashboard-updates">
-        <h2>{user.role === 'doctor' ? 'Consultation assignment' : 'Assigned doctors'}</h2>
+        <h2>Assigned doctors</h2>
         <ul>{data.assigned_doctors.map((doc) => <li key={doc.id}><strong>{doc.full_doctor_title}</strong> {doc.department?.name || 'Department pending'} {doc.active_room} {doc.assigned_receptionist_name} {doc.assigned_days_text}</li>)}</ul>
       </section>}
       <div className="metric-grid">
@@ -388,18 +564,16 @@ export default function DashboardPage() {
           <div className="panel padded-panel quick-actions">
             <h2>Quick actions</h2>
             <p>Go directly to the tasks you use most.</p>
-            {user.role !== 'doctor' && (
-              <Link to="/reception/book">
-                <span className="quick-icon">
-                  <Icon id="ic-plus" />
-                </span>
-                <span>
-                  <b>Book for a patient</b>
-                  <small>Desk or telephone bookings</small>
-                </span>
-                <Icon id="ic-arrow" />
-              </Link>
-            )}
+            <Link to="/reception/book">
+              <span className="quick-icon">
+                <Icon id="ic-plus" />
+              </span>
+              <span>
+                <b>Book for a patient</b>
+                <small>Desk or telephone bookings</small>
+              </span>
+              <Icon id="ic-arrow" />
+            </Link>
             <Link to="/schedules">
               <span className="quick-icon">
                 <Icon id="ic-calendar" />

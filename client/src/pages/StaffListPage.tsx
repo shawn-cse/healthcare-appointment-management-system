@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker, GreenTimePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -97,6 +97,21 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
   const [commissionValue, setCommissionValue] = useState('10');
   const [sessionsChanged, setSessionsChanged] = useState(false);
 
+  // Doctor fees & booking rules (synced with /staff/doctor/:id/rules)
+  const [editDoctorId, setEditDoctorId] = useState<number | null>(null);
+  const [initialFee, setInitialFee] = useState('1000');
+  const [followupFee, setFollowupFee] = useState('500');
+  const [followupWithinDays, setFollowupWithinDays] = useState('30');
+  const [reportFee, setReportFee] = useState('300');
+  const [reportWithinDays, setReportWithinDays] = useState('30');
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [bookingWindowHours, setBookingWindowHours] = useState('');
+  const [acceptedPaymentMethods, setAcceptedPaymentMethods] = useState<('cash' | 'online')[]>(['cash', 'online']);
+  const [paymentPolicy, setPaymentPolicy] = useState<Doctor['payment_policy']>('on_day');
+  const [paymentDeadlineHours, setPaymentDeadlineHours] = useState('4');
+  const [cancelFeeMode, setCancelFeeMode] = useState<Doctor['cancel_fee_mode']>('percent');
+  const [cancelFeeValue, setCancelFeeValue] = useState('10');
+
   const isAdmin = user?.role === 'admin';
 
   const loadMeta = useCallback(() => {
@@ -163,6 +178,19 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
     setSessionsChanged(false);
     setCommissionMode('percent');
     setCommissionValue('');
+    setEditDoctorId(null);
+    setInitialFee('1000');
+    setFollowupFee('500');
+    setFollowupWithinDays('30');
+    setReportFee('300');
+    setReportWithinDays('30');
+    setIsAvailable(true);
+    setBookingWindowHours('');
+    setAcceptedPaymentMethods(['cash', 'online']);
+    setPaymentPolicy('on_day');
+    setPaymentDeadlineHours('4');
+    setCancelFeeMode('percent');
+    setCancelFeeValue('10');
     setUsernameCheck(null);
     setEmailCheck(null);
     setEditorOpen(true);
@@ -206,6 +234,22 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       setSessionsChanged(false);
       setCommissionMode(m.doctor_profile?.hospital_share_mode || 'percent');
       setCommissionValue(String(m.doctor_profile?.hospital_share_value ?? 0));
+      const dp = m.doctor_profile;
+      setEditDoctorId(dp?.id ?? null);
+      setInitialFee(String(dp?.initial_fee ?? 1000));
+      setFollowupFee(String(dp?.followup_fee ?? 500));
+      setFollowupWithinDays(String(dp?.followup_within_days ?? 30));
+      setReportFee(String(dp?.report_fee ?? 300));
+      setReportWithinDays(String(dp?.report_within_days ?? 30));
+      setIsAvailable(dp?.is_available ?? true);
+      setBookingWindowHours(dp?.booking_window_hours != null ? String(dp.booking_window_hours) : '');
+      setAcceptedPaymentMethods(
+        dp?.accepted_payment_methods?.length ? dp.accepted_payment_methods : ['cash', 'online']
+      );
+      setPaymentPolicy(dp?.payment_policy || 'on_day');
+      setPaymentDeadlineHours(String(dp?.payment_deadline_hours ?? 4));
+      setCancelFeeMode(dp?.cancel_fee_mode || 'percent');
+      setCancelFeeValue(String(dp?.cancel_fee_value ?? 10));
       setUsernameCheck(null);
       setEmailCheck(null);
       setEditorOpen(true);
@@ -319,6 +363,18 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       showToast('Enter a start and a later end time for each session.', 'error');
       return;
     }
+    if (role === 'doctor' && editDoctorId) {
+      if (!acceptedPaymentMethods.length) {
+        showToast('Choose at least one accepted payment method.', 'error');
+        return;
+      }
+      const winH = bookingWindowHours.trim() ? Number(bookingWindowHours) : null;
+      const deadH = Number(paymentDeadlineHours);
+      if (paymentPolicy === 'within' && winH !== null && deadH >= winH) {
+        showToast('The advance booking window must be longer than the payment cutoff.', 'error');
+        return;
+      }
+    }
 
     setSaving(true);
     try {
@@ -354,6 +410,22 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       const res = editUserId
         ? await api.put<{ message: string }>(`/staff/${editUserId}`, body)
         : await api.post<{ message: string }>('/staff', body);
+      if (editUserId && role === 'doctor' && editDoctorId) {
+        await api.put(`/staff/doctor/${editDoctorId}/rules`, {
+          initial_fee: Number(initialFee),
+          followup_fee: Number(followupFee),
+          followup_within_days: Number(followupWithinDays),
+          report_fee: Number(reportFee),
+          report_within_days: Number(reportWithinDays),
+          is_available: isAvailable,
+          booking_window_hours: bookingWindowHours.trim() ? Number(bookingWindowHours) : null,
+          accepted_payment_methods: acceptedPaymentMethods,
+          payment_policy: paymentPolicy,
+          payment_deadline_hours: Number(paymentDeadlineHours),
+          cancel_fee_mode: cancelFeeMode,
+          cancel_fee_value: Number(cancelFeeValue),
+        });
+      }
       showToast(res.data.message, 'success');
       if (editUserId && user && editUserId === user.id) {
         await refreshMe();
@@ -525,7 +597,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                           {m.doctor_profile ? (
                             <div className="person-assoc-box">
                               <div className="dept-subtitle">
-                                {m.doctor_profile.department?.name || 'No Department'}
+                                {m.doctor_profile.department?.name || 'Not assigned'}
                               </div>
                               <div className="muted" style={{ fontSize: '0.78rem' }}>
                                 {m.doctor_profile.assigned_receptionist_name || 'Unassigned'}
@@ -558,18 +630,13 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                           </button>
                         </td>)}
                         {isAdmin && <td>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                className="button button-small button-outline"
-                                onClick={() => openEditModal(m)}
-                              >
-                                Edit account
-                              </button>
-                            )}
-                            {m.doctor_profile && <Link className="button button-small button-outline" to={`/doctors/${m.doctor_profile.id}/rules`}>Booking rules</Link>}
-                          </div>
+                          <button
+                            type="button"
+                            className="button button-small button-outline"
+                            onClick={() => openEditModal(m)}
+                          >
+                            Edit account
+                          </button>
                         </td>}
                       </tr>
                     );
@@ -668,6 +735,78 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                   <label className="form-group">Commission {commissionMode === 'percent' ? '(%)' : '(BDT)'}
                     <input className="field-control" type="number" min={0} max={commissionMode === 'percent' ? 100 : 9999999.99} step="0.01" placeholder={String(meta?.default_commission?.value ?? 10)} value={commissionValue} onChange={(e) => setCommissionValue(e.target.value)} />
                   </label>
+                  {editDoctorId && (
+                    <>
+                      <h3 className="form-group full" style={{ marginTop: 8, marginBottom: 0 }}>Consultation Fees &amp; Booking Rules</h3>
+                      <label className="form-group">First visit fee (Tk.)
+                        <input className="field-control" type="number" min={0} step="0.01" required value={initialFee} onChange={(e) => setInitialFee(e.target.value)} />
+                      </label>
+                      <label className="form-group">Follow-up visit fee (Tk.)
+                        <input className="field-control" type="number" min={0} step="0.01" required value={followupFee} onChange={(e) => setFollowupFee(e.target.value)} />
+                      </label>
+                      <label className="form-group">Report review fee (Tk.)
+                        <input className="field-control" type="number" min={0} step="0.01" required value={reportFee} onChange={(e) => setReportFee(e.target.value)} />
+                      </label>
+                      <label className="form-group">Follow-up eligibility (days)
+                        <input className="field-control" type="number" min={1} max={4320} required value={followupWithinDays} onChange={(e) => setFollowupWithinDays(e.target.value)} />
+                      </label>
+                      <label className="form-group">Report review eligibility (days)
+                        <input className="field-control" type="number" min={1} max={4320} required value={reportWithinDays} onChange={(e) => setReportWithinDays(e.target.value)} />
+                      </label>
+                      <label className="form-group">Advance booking window (hours)
+                        <input className="field-control" type="number" min={1} max={4320} placeholder="Default (60 days)" value={bookingWindowHours} onChange={(e) => setBookingWindowHours(e.target.value)} />
+                      </label>
+                      <label className="form-group">When payment is due
+                        <select className="field-control" value={paymentPolicy} onChange={(e) => setPaymentPolicy(e.target.value as Doctor['payment_policy'])}>
+                          <option value="on_day">At the appointment</option>
+                          <option value="within">Advance payment required</option>
+                        </select>
+                      </label>
+                      {paymentPolicy === 'within' && (
+                        <label className="form-group">Payment cutoff (hours)
+                          <input className="field-control" type="number" min={1} max={4320} required value={paymentDeadlineHours} onChange={(e) => setPaymentDeadlineHours(e.target.value)} />
+                        </label>
+                      )}
+                      <label className="form-group">Cancellation fee type
+                        <select className="field-control" value={cancelFeeMode} onChange={(e) => setCancelFeeMode(e.target.value as Doctor['cancel_fee_mode'])}>
+                          <option value="percent">Percentage (%)</option>
+                          <option value="fixed">Fixed amount (Tk.)</option>
+                        </select>
+                      </label>
+                      <label className="form-group">Cancellation fee {cancelFeeMode === 'percent' ? '(%)' : '(Tk.)'}
+                        <input className="field-control" type="number" min={0} max={cancelFeeMode === 'percent' ? 100 : undefined} step="0.01" required value={cancelFeeValue} onChange={(e) => setCancelFeeValue(e.target.value)} />
+                      </label>
+                      <fieldset className="form-group full">
+                        <legend>Accepted payment methods</legend>
+                        <div className="workflow-options">
+                          {(['cash', 'online'] as const).map((method) => (
+                            <label key={method}>
+                              <input
+                                type="checkbox"
+                                checked={acceptedPaymentMethods.includes(method)}
+                                onChange={(e) =>
+                                  setAcceptedPaymentMethods((cur) =>
+                                    e.target.checked ? [...cur, method] : cur.filter((m) => m !== method)
+                                  )
+                                }
+                              />
+                              {method === 'cash' ? 'Cash (Reception)' : 'Online'}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <div className="form-group full workflow-options">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={isAvailable}
+                            onChange={(e) => setIsAvailable(e.target.checked)}
+                          />
+                          Accept new appointments
+                        </label>
+                      </div>
+                    </>
+                  )}
                 </>}
                 <label className="form-group">{editUserId ? 'Set new password' : 'Set password'}
                   <input className="field-control" type="password" autoComplete="new-password" required={!editUserId} value={password} onChange={(e) => setPassword(e.target.value)} />
