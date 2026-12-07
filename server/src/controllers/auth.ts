@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -17,7 +16,7 @@ import {
   userExistsByEmailCI,
   userExistsByUsernameOrEmailOrPhoneCI,
 } from '../utils/sqlite.js';
-import { validateUsernameFormat } from '../utils/username.js';
+import { resolveNewPatientUsername, validateNewPatientUsername, validateUsernameFormat } from '../utils/username.js';
 
 const profileInclude = { chamber: true, department: true, receptionists: { include: { user: true } } } as const;
 
@@ -84,37 +83,12 @@ export async function register(req: Request, res: Response): Promise<void> {
   });
   if (phoneConflict) throw new HttpError(400, 'An account with this phone number already exists.');
 
-  let finalUsername = parsed.username;
-  if (finalUsername) {
-    const fmtErr = validateUsernameFormat(finalUsername);
-    if (fmtErr) {
-      throw new HttpError(400, fmtErr);
-    }
-    if (finalUsername.length < 5) {
-      throw new HttpError(400, 'Username must be at least 5 characters.');
-    }
-    if (await userExistsByUsernameOrEmailOrPhoneCI(finalUsername)) {
-      throw new HttpError(400, 'An account with this username, phone or email already exists.');
-    }
-  } else {
-    const slug = parsed.full_name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '')
-      .slice(0, 12) || 'patient';
-    for (;;) {
-      const candidate = `${slug}.${crypto.randomBytes(3).toString('hex')}`;
-      if (!(await userExistsByUsernameOrEmailOrPhoneCI(candidate))) {
-        finalUsername = candidate;
-        break;
-      }
-    }
-  }
-
   const passwordHash = await hashPassword(pw1);
-  const user = await prisma.$transaction(async (tx) => {
+  const user = await runWriteTx(() => prisma.$transaction(async (tx) => {
+    const username = await resolveNewPatientUsername(parsed.username, tx);
     const created = await tx.user.create({
       data: {
-        username: finalUsername,
+        username,
         email: cleanEmail,
         password: passwordHash,
         role: 'patient',
@@ -161,7 +135,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       tx
     );
     return created;
-  });
+  }));
   res.status(201).json({
     token: signToken(user),
     user: serializeUser(user),
@@ -266,7 +240,9 @@ export async function checkUsername(req: Request, res: Response): Promise<void> 
     return;
   }
 
-  const fmtErr = validateUsernameFormat(username);
+  const fmtErr = req.query.patient_creation === 'true'
+    ? validateNewPatientUsername(username)
+    : validateUsernameFormat(username);
   if (fmtErr) {
     res.json({
       valid: false,

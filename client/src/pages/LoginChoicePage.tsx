@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
+import { AppointmentReception } from '../components/AppointmentReception.tsx';
 import { Icon } from '../components/Icons.tsx';
+import '../styles/portal-sign-in.css';
 
 export default function LoginChoicePage() {
   return (
     <>
-      <section className="auth-background">
+      <section className="auth-background portal-choice-page">
         <div className="container">
           <div className="auth-heading">
             <p className="eyebrow">GREEN HOSPITAL DHAKA</p>
@@ -13,6 +15,7 @@ export default function LoginChoicePage() {
               Please select the appropriate portal to access your healthcare services or clinical
               workspace.
             </p>
+            <AppointmentReception />
           </div>
 
           <div className="portal-grid">

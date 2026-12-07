@@ -4,6 +4,7 @@ import api from '../api/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import type { Department, Doctor } from '../types/index.ts';
+import '../styles/doctor-directory.css';
 
 export default function DoctorsPage() {
   const { pathname, search } = useLocation();
@@ -305,135 +306,127 @@ export default function DoctorsPage() {
               <div className="directory-cards-grid">
                 {filteredDoctors.length ? (
                   filteredDoctors.map((d) => (
-                    <article key={d.id} className="doctor-card panel">
-                      <div className="doctor-card-top">
+                    <article key={d.id} className="directory-doctor-card">
+                      <header className="doctor-card-top">
                         <div className="doctor-avatar-wrapper">
                           {d.avatar ? (
                             <img
                               src={d.avatar}
-                              alt={d.full_doctor_title}
+                              alt=""
                               className="doctor-avatar-img"
                             />
                           ) : (
                             <div className="doctor-avatar-circle">
-                              <svg className="doctor-vector-avatar" viewBox="0 0 64 64">
+                              <svg className="doctor-vector-avatar" viewBox="0 0 64 64" aria-hidden="true">
                                 <use href={`#${d.default_avatar}`} />
                               </svg>
                             </div>
                           )}
                         </div>
                         <div className="doctor-primary-meta">
-                          <div className="doctor-badge-row">
-                            <span className="dept-tag">{d.department?.name || 'General Consultation'}</span>
-                            <span className="bmdc-tag">{d.bmdc_display}</span>
-                          </div>
                           <h2 className="doctor-name-heading">
                             <Link to={`/doctors/${d.profile_slug}`} state={{ returnTo }}>{d.full_doctor_title}</Link>
                           </h2>
-                          <p className="doctor-designation-text">{d.designation}</p>
+                          {d.designation && <p className="doctor-designation-text">{d.designation}</p>}
                         </div>
-                      </div>
+                        <div className="doctor-badge-row">
+                          <span className="dept-tag">{d.department?.name || 'General Consultation'}</span>
+                          <span className="bmdc-tag">{d.bmdc_display}</span>
+                        </div>
+                      </header>
 
                       <div className="doctor-card-middle">
                         <div className="doctor-qual-block">
-                          <div className="qual-label">
+                          <h3 className="qual-label">
                             <Icon id="ic-stethoscope" />
                             <span>Degrees &amp; Qualifications</span>
-                          </div>
-                          <div className="qual-list">
+                          </h3>
+                          <ul className="qual-list">
                             {d.qualifications_list.length ? (
                               d.qualifications_list.map((line, i) => (
-                                <div key={i} className="qual-line">
-                                  <span className="qual-dot" />
-                                  <span className="qual-text">{line}</span>
-                                </div>
+                                <li key={i}>{line}</li>
                               ))
                             ) : (
-                              <div className="qual-line">
-                                <span className="qual-dot" />
-                                <span className="qual-text">MBBS, Specialist Consultant</span>
-                              </div>
+                              <li>MBBS, Specialist Consultant</li>
                             )}
-                          </div>
+                          </ul>
                         </div>
 
-                        <div className="doctor-chamber-section">
+                        <dl className="doctor-chamber-section">
                           {d.active_room && (
                             <div className="chamber-info-item">
-                              <span className="chamber-icon-box chamber-icon-building">
+                              <dt>
                                 <Icon id="ic-building" />
-                              </span>
-                              <span className="chamber-info-text">
-                                <span className="chamber-lbl">Room No:</span>
-                                <b className="chamber-val">{d.active_room}</b>
-                              </span>
+                                Room No.
+                              </dt>
+                              <dd>{d.active_room}</dd>
                             </div>
                           )}
                           <div className="chamber-info-item">
-                            <span className="chamber-icon-box chamber-icon-user">
+                            <dt>
                               <Icon id="ic-user" />
-                            </span>
-                            <span className="chamber-info-text">
-                              <span className="chamber-lbl">Receptionist:</span>
-                              <b className="chamber-val">{d.assigned_receptionist_name}</b>
-                            </span>
+                              Receptionist
+                            </dt>
+                            <dd>{d.assigned_receptionist_name}</dd>
                           </div>
-                          <div className="chamber-info-item helpline-item">
-                            <span className="chamber-icon-box chamber-icon-phone">
+                          <div className="chamber-info-item">
+                            <dt>
                               <Icon id="ic-phone" />
-                            </span>
-                            <span className="chamber-info-text">
-                              <span className="chamber-lbl">Helpline:</span>
+                              Helpline
+                            </dt>
+                            <dd>
                               <a
                                 href={`tel:${d.active_contact || '+88096100016211'}`}
                                 className="helpline-link"
                               >
-                                <b>{d.active_contact || '+88096100016211'}</b>
+                                {d.active_contact || '+88096100016211'}
                               </a>
-                            </span>
+                            </dd>
                           </div>
-                        </div>
+                        </dl>
 
-                        <div className="doctor-fees-grid">
+                        <dl className="doctor-fees-grid">
                           <div className="fee-tile">
-                            <span className="fee-tile-label">1st Visit / New</span>
-                            <b className="fee-tile-amount">Tk. {Math.round(d.initial_fee)}</b>
+                            <dt className="fee-tile-label">1st Visit / New</dt>
+                            <dd className="fee-tile-amount">Tk. {Math.round(d.initial_fee)}</dd>
                           </div>
                           <div className="fee-tile">
-                            <span className="fee-tile-label">
-                              Follow-up (<small>{d.followup_within_days}d</small>)
-                            </span>
-                            <b className="fee-tile-amount">Tk. {Math.round(d.followup_fee)}</b>
+                            <dt className="fee-tile-label">
+                              Follow-up{' '}
+                              <span className="fee-tile-window">{d.followup_within_days}d</span>
+                            </dt>
+                            <dd className="fee-tile-amount">Tk. {Math.round(d.followup_fee)}</dd>
                           </div>
                           <div className="fee-tile">
-                            <span className="fee-tile-label">Report Review</span>
-                            <b className="fee-tile-amount">Tk. {Math.round(d.report_fee)}</b>
+                            <dt className="fee-tile-label">
+                              Report Review{' '}
+                              <span className="fee-tile-window">{d.report_within_days}d</span>
+                            </dt>
+                            <dd className="fee-tile-amount">Tk. {Math.round(d.report_fee)}</dd>
                           </div>
-                        </div>
+                        </dl>
 
                         <div className="doctor-schedule-preview">
-                          <div className="schedule-label">
+                          <h3 className="schedule-label">
                             <Icon id="ic-clock" />
-                            <span>APPOINTMENT SCHEDULE:</span>
-                          </div>
-                          <div className="schedule-pills-wrap">
-                            {d.weekly.length ? (
-                              d.weekly.map((sched) => (
-                                <div key={sched.id} className="sched-pill">
+                            <span>Appointment Schedule</span>
+                          </h3>
+                          {d.weekly.length ? (
+                            <ul className="schedule-pills-wrap" role="list">
+                              {d.weekly.map((sched) => (
+                                <li key={sched.id} className="sched-pill">
                                   <span className="sched-day-badge">
                                     {sched.weekday_short.toUpperCase()}
                                   </span>
                                   <span className="sched-time-text">
-                                    {sched.start_time_12h}–{sched.end_time_12h}
+                                    {sched.start_time_12h} – {sched.end_time_12h}
                                   </span>
-                                </div>
-                              ))
-                            ) : (
-                              <span className="sched-pill sched-pill-open">
-                                Consultation by Appointment
-                              </span>
-                            )}
-                          </div>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="sched-pill sched-pill-open">Consultation by Appointment</p>
+                          )}
                         </div>
                       </div>
 
@@ -441,7 +434,7 @@ export default function DoctorsPage() {
                         <Link
                           to={`/doctors/${d.profile_slug}/booking`}
                           state={{ returnTo }}
-                          className="button button-primary button-full appt-action-btn"
+                          className="button button-primary button-full directory-booking-link"
                         >
                           <span>Make Appointment</span>
                           <Icon id="ic-arrow" className="icon btn-arrow-icon" />

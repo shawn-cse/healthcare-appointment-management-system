@@ -58,8 +58,6 @@ export default function PatientsPage() {
   const [gender, setGender] = useState('');
   const [nid, setNid] = useState('');
   const [address, setAddress] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [loginAllowed, setLoginAllowed] = useState(true);
   const [password, setPassword] = useState('');
 
   const [usernameCheck, setUsernameCheck] = useState<{ valid: boolean; message: string } | null>(null);
@@ -108,19 +106,22 @@ export default function PatientsPage() {
   useEffect(() => {
     if (!editorOpen) return;
     const clean = username.trim();
-    if (!clean) {
-      setUsernameCheck(null);
-      return;
-    }
+    setUsernameCheck(null);
+    if (!clean) return;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       api
-        .get<{ valid: boolean; message: string }>(
-          `/auth/check-username?username=${encodeURIComponent(clean)}&exclude_id=${editId || ''}`
-        )
-        .then((res) => setUsernameCheck({ valid: res.data.valid, message: res.data.message }))
+        .get<{ valid: boolean; message: string }>('/auth/check-username', {
+          params: { username: clean, exclude_id: editId, patient_creation: !editId },
+          signal: controller.signal,
+        })
+        .then(({ data }) => setUsernameCheck(data))
         .catch(() => {});
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [username, editId, editorOpen]);
 
   useEffect(() => {
@@ -188,8 +189,6 @@ export default function PatientsPage() {
     setGender('');
     setNid('');
     setAddress('');
-    setIsActive(true);
-    setLoginAllowed(true);
     setPassword('');
     setUsernameCheck(null);
     setEmailCheck(null);
@@ -206,8 +205,6 @@ export default function PatientsPage() {
     setGender(p.gender || '');
     setNid(p.nid || '');
     setAddress(p.address || '');
-    setIsActive(p.is_active);
-    setLoginAllowed(p.login_allowed);
     setPassword('');
     setUsernameCheck(null);
     setEmailCheck(null);
@@ -240,8 +237,6 @@ export default function PatientsPage() {
         gender,
         nid: nid.trim(),
         address: address.trim(),
-        is_active: isActive,
-        login_allowed: loginAllowed,
       };
       if (password) payload.new_password = password;
 
@@ -266,7 +261,7 @@ export default function PatientsPage() {
         <div className="page-heading">
           <div>
             <h1>Patients</h1>
-            <p>Manage registered patient accounts, contact details, and portal access.</p>
+            <p>Manage registered patient accounts and contact details.</p>
           </div>
           <div className="heading-actions">
             <button type="button" className="button button-primary" onClick={openCreate}>
@@ -393,7 +388,7 @@ export default function PatientsPage() {
 
                   <div className="form-group">
                     <label htmlFor="pt-username">
-                      Username *{' '}
+                      {editId ? 'Username *' : 'Username (Optional)'}{' '}
                       {usernameCheck && (
                         <small style={{ color: usernameCheck.valid ? 'var(--forest)' : 'var(--red)' }}>
                           ({usernameCheck.message})
@@ -404,10 +399,18 @@ export default function PatientsPage() {
                       id="pt-username"
                       type="text"
                       className="field-control"
-                      required
+                      required={Boolean(editId)}
+                      pattern={editId ? undefined : '[A-Za-z0-9]{5,150}'}
+                      maxLength={editId ? undefined : 150}
+                      aria-describedby={editId ? undefined : 'pt-username-hint'}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                     />
+                    {!editId && (
+                      <small id="pt-username-hint" className="help-text">
+                        Use at least 5 letters or digits, or leave blank to generate a username.
+                      </small>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -513,28 +516,6 @@ export default function PatientsPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
-                  </div>
-
-                  <div className="form-group">
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={isActive}
-                        onChange={(e) => setIsActive(e.target.checked)}
-                      />
-                      Active Account
-                    </label>
-                  </div>
-
-                  <div className="form-group">
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={loginAllowed}
-                        onChange={(e) => setLoginAllowed(e.target.checked)}
-                      />
-                      Allow Portal Sign-In
-                    </label>
                   </div>
                 </div>
               </div>

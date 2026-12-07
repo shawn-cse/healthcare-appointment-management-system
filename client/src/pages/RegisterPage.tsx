@@ -69,10 +69,10 @@ export default function RegisterPage() {
       setUsernameStatus({ state: 'default', message: '' });
       return;
     }
-    if (!/^[a-zA-Z0-9]+(\.[a-zA-Z0-9]+)*$/.test(val)) {
+    if (!/^[A-Za-z0-9]+$/.test(val)) {
       setUsernameStatus({
         state: 'conflict',
-        message: 'Username may only contain letters, numbers, and dots (.) — no underscores (_).',
+        message: 'Username may only contain letters and numbers.',
       });
       return;
     }
@@ -83,11 +83,12 @@ export default function RegisterPage() {
       });
       return;
     }
+    setUsernameStatus({ state: 'default', message: '' });
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api
         .get<{ status: string; message: string }>('/auth/check-username', {
-          params: { username: val },
+          params: { username: val, patient_creation: true },
           signal: controller.signal,
         })
         .then((res) => {
@@ -140,8 +141,11 @@ export default function RegisterPage() {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      await register(form);
-      showToast('Your account has been created. Welcome to Green Hospital.', 'success');
+      const account = await register(form);
+      const message = form.username.trim()
+        ? 'Your account has been created. Welcome to Green Hospital.'
+        : `Your account has been created. Your username is ${account.username}.`;
+      showToast(message, 'success');
       navigate(nextUrl.startsWith('/') ? nextUrl : '/dashboard', { replace: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, 'Unable to create account.');
@@ -257,11 +261,12 @@ export default function RegisterPage() {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="id_username">Username</label>
+                  <label htmlFor="id_username">Username (Optional)</label>
                   <input
                     id="id_username"
                     minLength={5}
                     maxLength={150}
+                    pattern="[A-Za-z0-9]{5,150}"
                     className={`field-control ${
                       usernameStatus.state === 'conflict'
                         ? 'input-conflict-red'
@@ -269,11 +274,14 @@ export default function RegisterPage() {
                           ? 'input-valid-green'
                           : ''
                     }`}
-                    placeholder="Letters, numbers, or dot (.)"
+                    aria-describedby="registration-username-hint"
                     autoComplete="off"
                     value={form.username}
                     onChange={(e) => setForm({ ...form, username: e.target.value })}
                   />
+                  <small id="registration-username-hint" className="help-text">
+                    Use at least 5 letters or digits, or leave blank to generate a username.
+                  </small>
                   {usernameStatus.message && (
                     <small
                       aria-live="polite"

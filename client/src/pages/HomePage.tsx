@@ -23,9 +23,9 @@ const departmentIcons = new Map([
 ]);
 
 const BOOKING_STEPS = [
-  { icon: 'ic-stethoscope', title: 'Review your options', description: 'Choose a doctor and check the fee for your visit type.' },
-  { icon: 'ic-calendar', title: 'Reserve a consultation', description: 'Select a session, then sign in and choose a payment method.' },
-  { icon: 'ic-clipboard', title: 'Check your visit details', description: 'Open My appointments to find your queue number and visit slip.' },
+  { title: 'Choose a doctor', description: 'Compare specialists, consultation fees, and available sessions.' },
+  { title: 'Book a session', description: 'Pick a time, sign in, and choose a payment method.' },
+  { title: 'Get ready for your visit', description: 'Find your queue number and visit slip in My appointments.' },
 ];
 
 const consultationFeeFormat = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 });
@@ -155,8 +155,8 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
             <p className="gh-landing-location">
               <Icon id="ic-map-pin" /> {catalog?.hospital.address || 'Dhaka, Bangladesh'}
             </p>
-            <h1 id="home-title">Book a specialist <em>consultation.</em></h1>
-            <p className="gh-landing-lead">Compare fees and consultation schedules before choosing a doctor.</p>
+            <h1 id="home-title">Find a specialist.<br /><span>Book your visit.</span></h1>
+            <p className="gh-landing-lead">Browse doctors, compare consultation fees, and choose a time that works for you.</p>
             <form className="gh-search-bar" role="search" aria-label="Doctor directory" onSubmit={searchDoctors}>
               <label className="gh-search-input-wrap">
                 <Icon id="ic-search" />
@@ -171,18 +171,8 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
                   ))}
                 </select>
               )}
-              <button type="submit" className="home-primary-button">Find a doctor</button>
+              <button type="submit" className="home-primary-button">Find a doctor <Icon id="ic-arrow" /></button>
             </form>
-
-            {featuredDepartments.length > 0 && (
-              <div className="gh-quick-chips" aria-label="Specialty shortcuts">
-                {featuredDepartments.slice(0, 4).map((department) => (
-                  <Link key={department.id} className="gh-quick-chip" to={`/doctors?department=${department.id}`}>
-                    {department.name}
-                  </Link>
-                ))}
-              </div>
-            )}
           </div>
 
           <div className="gh-landing-photo">
@@ -195,14 +185,17 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
           <Link to={user ? '/appointments' : '/login/patient?next=%2Fappointments'}>
             <span className="gh-icon-badge"><Icon id="ic-calendar" /></span>
             <span><strong>My appointments</strong><small>Bookings, payments, and visit slips</small></span>
+            <Icon id="ic-arrow" className="icon gh-card-arrow" />
           </Link>
           <Link to="/contact">
             <span className="gh-icon-badge"><Icon id="ic-map-pin" /></span>
             <span><strong>Plan your visit</strong><small>Hospital address and clinic hours</small></span>
+            <Icon id="ic-arrow" className="icon gh-card-arrow" />
           </Link>
           <Link to="/policy">
             <span className="gh-icon-badge"><Icon id="ic-clipboard" /></span>
             <span><strong>Booking policies</strong><small>Payments, changes, and refunds</small></span>
+            <Icon id="ic-arrow" className="icon gh-card-arrow" />
           </Link>
         </nav>
       </div>
@@ -210,7 +203,7 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
       <section className="home-width gh-section" aria-labelledby="home-departments-title">
         <div className="gh-section-head">
           <h2 id="home-departments-title">Browse by specialty</h2>
-          <Link className="home-secondary-button" to="/specialties">All departments</Link>
+          <Link className="gh-landing-text-link" to="/specialties">All departments <Icon id="ic-arrow" /></Link>
         </div>
         {featuredDepartments.length > 0 ? (
           <ul className="gh-department-grid">
@@ -224,6 +217,7 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
                     <h3>{department.name}</h3>
                     {department.description && <p>{department.description}</p>}
                   </div>
+                  <Icon id="ic-arrow" className="icon gh-card-arrow" />
                 </Link>
               </li>
             ))}
@@ -234,7 +228,7 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
             <Link className="home-secondary-button" to="/doctors">Browse all doctors</Link>
           </div>
         ) : (
-          <LoadingScreen label="Loading departments…" />
+          <LoadingScreen label="Loading departments..." />
         )}
       </section>
 
@@ -242,8 +236,8 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
         <section className="gh-section-tinted" aria-labelledby="home-doctors-title">
           <div className="home-width gh-section">
             <div className="gh-section-head">
-              <h2 id="home-doctors-title">Specialists at Green Hospital</h2>
-              <Link className="home-secondary-button" to="/doctors">View all doctors</Link>
+              <h2 id="home-doctors-title">Meet our specialists</h2>
+              <Link className="gh-landing-text-link" to="/doctors">All doctors <Icon id="ic-arrow" /></Link>
             </div>
             <div className="gh-doctor-grid">
               {doctors.slice(0, 3).map((doctor) => {
@@ -283,15 +277,18 @@ export default function HomePage({ specialtiesOnly = false }: { specialtiesOnly?
       )}
 
       <section className="home-width gh-section" aria-labelledby="home-steps-title">
-        <div className="gh-section-head"><h2 id="home-steps-title">How to book online</h2></div>
-        <ol className="gh-steps-grid">
-          {BOOKING_STEPS.map((item) => (
-            <li key={item.title} className="gh-step-card">
-              <span className="gh-icon-badge"><Icon id={item.icon} /></span>
-              <div><h3>{item.title}</h3><p>{item.description}</p></div>
-            </li>
-          ))}
-        </ol>
+        <div className="gh-booking-guide">
+          <h2 id="home-steps-title">How to book online</h2>
+          <ol className="gh-booking-steps">
+            {BOOKING_STEPS.map((item, index) => (
+              <li key={item.title}>
+                <span aria-hidden="true">{index + 1}</span>
+                <h3>{item.title}</h3>
+                <p>{item.description}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
     </div>
   );

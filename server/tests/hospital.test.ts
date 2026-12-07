@@ -449,6 +449,27 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     }
   });
 
+  it('shows and searches employee emails for doctors and receptionists', async () => {
+    for (const token of [doctorToken, receptionToken]) {
+      const roster = await request(app)
+        .get('/api/staff')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(roster.body.staff).toEqual(expect.arrayContaining([
+        expect.objectContaining({ email: doctorUser.email }),
+        expect.objectContaining({ email: receptionUser.email }),
+      ]));
+      expect(roster.body.staff.every((member: { role: string }) => member.role !== 'patient')).toBe(true);
+
+      const matches = await request(app)
+        .get('/api/staff')
+        .query({ role: 'doctor', q: doctorUser.email })
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(matches.body.staff).toEqual([expect.objectContaining({ email: doctorUser.email })]);
+    }
+  });
+
   it('auto-generates a unique patient username when omitted and provides live username conflict checking', async () => {
     const payload = {
       full_name: 'Test User',
@@ -466,24 +487,30 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
       email: '',
     });
     expect(autoReg.status).toBe(201);
-    expect(autoReg.body.user.username).toMatch(/^testuser\.[0-9a-f]{6}$/);
+    expect(autoReg.body.user.username).toMatch(/^patient\d+$/);
 
-    await request(app)
-      .post('/api/auth/register')
-      .send({ ...payload, username: 'bad_username', phone: '01644444444', email: 'bad@example.com' })
-      .expect(400);
+    for (const username of ['1234', 'bad_username', 'test.unique']) {
+      await request(app)
+        .post('/api/auth/register')
+        .send({ ...payload, username })
+        .expect(400);
+    }
 
-    const reg = await request(app).post('/api/auth/register').send({ ...payload, username: 'test.unique' });
-    expect(reg.status).toBe(201);
+    const reg = await request(app).post('/api/auth/register').send({ ...payload, username: '12345' }).expect(201);
     const equivalentPhone = await request(app).post('/api/auth/register').send({ ...payload, username: 'second', email: '', phone: '+880 1633-333333' });
     expect(equivalentPhone.status).toBe(400);
-    expect(reg.body.user.username).toBe('test.unique');
+    expect(reg.body.user.username).toBe('12345');
 
     const emptyCheck = await request(app).get('/api/auth/check-username?username=');
     expect(emptyCheck.body.status).toBe('empty');
 
     const badCharCheck = await request(app).get('/api/auth/check-username?username=dr_invalid');
     expect(badCharCheck.body.status).toBe('invalid');
+
+    const patientDotCheck = await request(app)
+      .get('/api/auth/check-username')
+      .query({ username: 'test.unique', patient_creation: true });
+    expect(patientDotCheck.body.status).toBe('invalid');
 
     const conflictCheck = await request(app).get(
       `/api/auth/check-username?username=${doctorUser.username}`
@@ -497,6 +524,24 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
 
     const okCheck = await request(app).get('/api/auth/check-username?username=dr.unique.999');
     expect(okCheck.body.status).toBe('available');
+
+    const createPatient = (phone: string, username?: string) =>
+      request(app)
+        .post('/api/patients')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'New Patient', phone, username, new_password: payload.password1 });
+
+    await createPatient('01633333335', 'abcd').expect(400);
+    await createPatient('01633333335', 'ab.cd').expect(400);
+    await createPatient('01633333335', '12345').expect(400);
+
+    const autoAdmin = await createPatient('01633333335').expect(201);
+    expect(autoAdmin.body.patient.username).toMatch(/^patient\d+$/);
+    expect(autoAdmin.body.patient.username).not.toBe(autoReg.body.user.username);
+
+    const customAdmin = await createPatient('01633333336', 'User7').expect(201);
+    expect(customAdmin.body.patient.username).toBe('User7');
+    await createPatient('01633333337', 'user7').expect(400);
   });
 
   it('blocks deactivated staff and revokes blocked or reset sessions', async () => {
@@ -768,7 +813,7 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     const saved = await prisma.appointment.findUniqueOrThrow({ where: { id: guestId } });
     expect(saved).toMatchObject({ patientId: null, guestAge: age, guestDob: null });
     const registration = await request(app).post('/api/auth/register').send({
-      full_name: 'Guest Example', username: 'guest.verify', phone, dob: '2000-01-01', gender: 'female', password1: 'StrongGuest123!', password2: 'StrongGuest123!',
+      full_name: 'Guest Example', username: 'guestverify', phone, dob: '2000-01-01', gender: 'female', password1: 'StrongGuest123!', password2: 'StrongGuest123!',
     }).expect(201);
     const account = BigInt(registration.body.user.id);
     const authorization = `Bearer ${registration.body.token}`;

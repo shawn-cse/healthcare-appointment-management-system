@@ -125,7 +125,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
   const loadStaff = useCallback(() => {
     setLoading(true);
     const params = new URLSearchParams();
-    if (roleFilter) params.set('role', roleFilter);
+    if (roleFilter !== 'all') params.set('role', roleFilter);
     if (q) params.set('q', q);
     if (sort) params.set('sort', sort);
     params.set('limit', 'all');
@@ -488,16 +488,18 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
         </div>
 
         {/* Instant Role Filter Pills */}
-        <div className="filter-tabs" style={{ marginBottom: 14 }}>
+        <div className="filter-tabs" role="group" aria-label="Filter employees by role" style={{ marginBottom: 14 }}>
           {[
+            ['all', `All Employees (${counts.all})`],
             ['doctor', `Doctors (${counts.doctor})`],
             ['staff', `Staff (${counts.receptionist + counts.admin})`],
           ].map(([val, lbl]) => (
             <button
-              key={val || 'all'}
+              key={val}
               type="button"
               className={`filter-tab ${roleFilter === val ? 'active' : ''}`}
-              onClick={() => setParam({ role: val || null })}
+              aria-pressed={roleFilter === val}
+              onClick={() => setParam({ role: val })}
             >
               {lbl}
             </button>
@@ -547,7 +549,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
           ) : !data || data.staff.length === 0 ? (
             <div className="empty-state" style={{ padding: 48 }}>
               <h3>No staff accounts matched</h3>
-              <p className="muted">Try typing another keyword or selecting All above.</p>
+              <p className="muted">Try another keyword or select All Employees.</p>
             </div>
           ) : (
             <div className="excel-table-wrap">
@@ -588,7 +590,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                           <span className="badge-role role-pill-badge">{m.role_display}</span>
                         </td>
                         <td>
-                          {isAdmin && <div className="email-link">{m.email || '—'}</div>}
+                          <div className="email-link">{m.email || '—'}</div>
                           <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
                             {m.phone || '—'}
                           </div>

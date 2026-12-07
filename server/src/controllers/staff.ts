@@ -153,7 +153,7 @@ export async function listStaff(req: Request, res: Response): Promise<void> {
     filters.push({
       OR: [
         { username: { contains: q } },
-        ...(req.user?.role === 'admin' ? [{ email: { contains: q } }] : []),
+        { email: { contains: q } },
         { phone: { contains: q } },
         { firstName: { contains: q } },
         { lastName: { contains: q } },
@@ -215,7 +215,8 @@ export async function listStaff(req: Request, res: Response): Promise<void> {
       return {
         id: baseUser.id, role: baseUser.role, role_display: baseUser.role_display,
         display_name: baseUser.display_name, username: baseUser.username, avatar: baseUser.avatar,
-        phone: baseUser.phone, room_number: baseUser.room_number || docSer?.active_room || '',
+        phone: baseUser.phone, email: baseUser.email,
+        room_number: baseUser.room_number || docSer?.active_room || '',
         doctor_profile: docSer ? {
           id: docSer.id, designation: docSer.designation, department: docSer.department,
           assigned_receptionist_name: docSer.assigned_receptionist_name, active_room: docSer.active_room,

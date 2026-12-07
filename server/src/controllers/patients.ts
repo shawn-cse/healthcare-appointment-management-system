@@ -8,15 +8,15 @@ import { parseIsoDate } from '../utils/dateTime.js';
 import { hashPassword, validatePasswordStrength } from '../utils/password.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
 import { userExistsByEmailCI, userExistsByUsernameOrEmailOrPhoneCI } from '../utils/sqlite.js';
-import { validateUsernameFormat } from '../utils/username.js';
+import { resolveNewPatientUsername, validateUsernameFormat } from '../utils/username.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function assertUniquePatientContact(
-  fields: { username: string; email: string; phone: string },
+  fields: { username?: string; email: string; phone: string },
   excludeId?: bigint
 ): Promise<void> {
-  if (await userExistsByUsernameOrEmailOrPhoneCI(fields.username, excludeId)) {
+  if (fields.username && (await userExistsByUsernameOrEmailOrPhoneCI(fields.username, excludeId))) {
     throw new HttpError(400, 'An account with this username already exists.');
   }
   if (fields.email && (await userExistsByEmailCI(fields.email, excludeId))) {
@@ -110,9 +110,7 @@ export async function createPatient(req: Request, res: Response): Promise<void> 
   const { firstName, lastName } = splitFullName(String(body.name || ''));
   if (!firstName) throw new HttpError(400, 'Patient full name is required.');
 
-  const username = String(body.username || '').trim();
-  const usernameErr = validateUsernameFormat(username);
-  if (usernameErr) throw new HttpError(400, usernameErr);
+  const requestedUsername = String(body.username ?? '').trim();
 
   const phone = normalizePhone(String(body.phone || ''));
   if (!phone || !PHONE_REGEX.test(phone)) {
@@ -128,7 +126,7 @@ export async function createPatient(req: Request, res: Response): Promise<void> 
   const pwdErr = validatePasswordStrength(password);
   if (pwdErr) throw new HttpError(400, pwdErr);
 
-  await assertUniquePatientContact({ username, email, phone });
+  await assertUniquePatientContact({ email, phone });
 
   const dob = body.dob ? parseIsoDate(String(body.dob)) : null;
   if (body.dob && !dob) throw new HttpError(400, 'Enter a valid date of birth (YYYY-MM-DD).');
@@ -141,6 +139,7 @@ export async function createPatient(req: Request, res: Response): Promise<void> 
   const passwordHash = await hashPassword(password);
   const created = await runWriteTx(() =>
     prisma.$transaction(async (tx) => {
+      const username = await resolveNewPatientUsername(requestedUsername, tx);
       const user = await tx.user.create({
         data: {
           username,
@@ -194,7 +193,9 @@ export async function createPatient(req: Request, res: Response): Promise<void> 
       ...serializeUser(created),
       appointments_count: created._count.patientAppointments,
     },
-    message: `Patient ${userDisplayName(created)} created.`,
+    message: requestedUsername
+      ? `Patient ${userDisplayName(created)} created.`
+      : `Patient ${userDisplayName(created)} created. Username: ${created.username}.`,
   });
 }
 

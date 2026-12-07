@@ -1,0 +1,305 @@
+.doctor-directory-container .directory-cards-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+}
+
+.directory-doctor-card {
+  --card-ink: #18332d;
+  --card-muted: #50655f;
+  --card-line: #dce8e1;
+  --card-padding: clamp(16px, 2vw, 24px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--card-line);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgb(14 58 40 / 5%);
+}
+
+.directory-doctor-card:focus-within {
+  border-color: #91b6a3;
+}
+
+.directory-doctor-card a:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.directory-doctor-card .doctor-card-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 13px 14px;
+  margin: 0;
+  padding: var(--card-padding);
+  border-bottom: 1px solid var(--card-line);
+  background: linear-gradient(135deg, #edf6ef, #f7faf8);
+}
+
+.directory-doctor-card :is(.doctor-avatar-img, .doctor-avatar-circle) {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid #cadfd2;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: none;
+}
+
+.directory-doctor-card .doctor-avatar-circle .doctor-vector-avatar {
+  width: 44px;
+  height: 44px;
+}
+
+.directory-doctor-card .doctor-name-heading {
+  margin: 0;
+  font-size: clamp(1.25rem, 1.8vw, 1.5rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .doctor-name-heading a {
+  color: var(--card-ink);
+}
+
+.directory-doctor-card .doctor-name-heading a:hover {
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.directory-doctor-card .doctor-designation-text {
+  margin-top: 5px;
+  color: var(--card-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .doctor-badge-row {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.directory-doctor-card :is(.dept-tag, .bmdc-tag) {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .dept-tag {
+  border-color: #cde3d4;
+  background: #e2f1e7;
+  color: var(--forest);
+}
+
+.directory-doctor-card .bmdc-tag {
+  border-color: var(--card-line);
+  background: #fff;
+  color: var(--card-muted);
+}
+
+.directory-doctor-card .doctor-card-middle {
+  gap: 18px;
+  padding: var(--card-padding);
+  border: 0;
+}
+
+.directory-doctor-card .doctor-qual-block {
+  padding: 14px 15px;
+  border: 1px solid #e0ece4;
+  border-radius: 12px;
+  background: #f3f8f4;
+}
+
+.directory-doctor-card :is(.qual-label, .schedule-label) {
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--card-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.directory-doctor-card :is(.qual-label, .schedule-label, .chamber-info-item) .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--forest);
+}
+
+.directory-doctor-card .qual-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 18px;
+  color: var(--card-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .qual-list li::marker {
+  color: var(--forest-light);
+}
+
+.directory-doctor-card .qual-list li:first-child {
+  color: var(--card-ink);
+  font-weight: 600;
+}
+
+.directory-doctor-card .doctor-chamber-section {
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.directory-doctor-card .chamber-info-item {
+  display: grid;
+  grid-template-columns: minmax(110px, 30%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.directory-doctor-card .chamber-info-item dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--card-muted);
+}
+
+.directory-doctor-card .chamber-info-item dd {
+  margin: 0;
+  color: var(--card-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .chamber-info-item .helpline-link {
+  color: var(--forest);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.directory-doctor-card .doctor-fees-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  background: #f6f9f7;
+}
+
+.directory-doctor-card .fee-tile {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: start;
+  min-width: 0;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.directory-doctor-card .fee-tile + .fee-tile {
+  border-inline-start: 1px solid var(--card-line);
+}
+
+.directory-doctor-card .fee-tile-label {
+  margin: 0 0 5px;
+  color: var(--card-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .fee-tile-amount {
+  margin: 0;
+  color: var(--forest);
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.directory-doctor-card .fee-tile-window {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+}
+
+.directory-doctor-card .doctor-schedule-preview {
+  margin: 0;
+}
+
+.directory-doctor-card .schedule-pills-wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 166px), 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.directory-doctor-card .sched-pill {
+  min-width: 0;
+  gap: 7px;
+  padding: 6px 7px;
+  border-color: var(--card-line);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.directory-doctor-card .sched-day-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 33px;
+  min-height: 22px;
+  padding: 1px 4px;
+  background: #e9f4ed;
+  color: var(--forest);
+  font-size: 0.6875rem;
+  letter-spacing: normal;
+}
+
+.directory-doctor-card .sched-time-text {
+  color: var(--card-ink);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.directory-doctor-card .sched-pill-open {
+  margin: 0;
+  background: #f6f9f7;
+  color: var(--card-muted);
+  font-size: 0.8125rem;
+  font-style: normal;
+}
+
+.directory-doctor-card .doctor-card-bottom {
+  padding: 0 var(--card-padding) var(--card-padding);
+  border: 0;
+}
+
+.directory-doctor-card .directory-booking-link {
+  min-height: 46px;
+  border-radius: 10px;
+  box-shadow: none;
+}

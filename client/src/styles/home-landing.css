@@ -1,61 +1,68 @@
 .gh-landing {
-  padding-top: 28px;
+  --home-ink: #132f28;
+  --home-line: #dce8e1;
+  --home-surface: #f2f7f3;
+  padding-top: clamp(16px, 3vw, 36px);
 }
 
 .gh-landing-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  min-height: 460px;
-  overflow: hidden;
-  border-radius: 24px;
-  background: #e9f4eb;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  min-height: clamp(390px, 36vw, 485px);
+  padding: 10px;
+  border-radius: 28px;
+  background: radial-gradient(ellipse at bottom left, #135843, #0a3028 65%);
 }
 
 .gh-landing-intro {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: clamp(26px, 4vw, 56px);
+  min-width: 0;
+  padding: clamp(26px, 4vw, 52px);
 }
 
 .gh-landing-intro .gh-landing-location {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0 0 16px;
-  color: var(--forest);
+  gap: 8px;
+  margin: 0 0 20px;
+  color: #c9eadb;
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.gh-landing-location .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .gh-landing-intro h1 {
   margin: 0;
-  color: var(--home-ink);
-  font-size: clamp(2.5rem, 4.5vw, 3.8rem);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.05em;
+  color: #fff;
+  font-size: clamp(2.65rem, 4.5vw, 4rem);
+  line-height: 1.08;
+  letter-spacing: -0.052em;
 }
 
-.gh-landing-intro h1 em {
-  display: block;
-  color: var(--forest);
-  font-family: Georgia, serif;
-  font-weight: 400;
-  letter-spacing: -0.045em;
+.gh-landing-intro h1 span {
+  color: #a9e6c4;
 }
 
 .gh-landing-intro .gh-landing-lead {
-  max-width: 42ch;
-  margin: 18px 0 23px;
-  color: var(--home-muted);
-  font-size: clamp(1rem, 1.4vw, 1.125rem);
-  line-height: 1.55;
+  max-width: 36ch;
+  margin: 18px 0 26px;
+  color: #d9eae3;
+  font-size: 1rem;
+  line-height: 1.65;
 }
 
 .gh-landing-photo {
   position: relative;
-  background: #cfdfd4;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #b9d3c7;
 }
 
 .gh-landing-photo img {
@@ -64,69 +71,64 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 57% 50%;
+  object-position: 58% center;
 }
 
 .gh-landing .gh-search-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  border-color: transparent;
   box-shadow: none;
 }
 
 .gh-landing .gh-search-bar:has(.gh-search-select) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 32%) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 31%) auto;
 }
 
-.gh-landing .gh-search-bar:focus-within {
-  border-color: var(--forest);
+.gh-landing .gh-search-input-wrap {
+  padding-inline: 8px 3px;
+  gap: 7px;
 }
 
 .gh-landing .gh-search-select {
   width: 100%;
+  max-width: none;
   min-width: 0;
+  padding-inline: 8px 4px;
+}
+
+.gh-landing .gh-search-bar :is(input, select):focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: -2px;
+  border-radius: 6px;
 }
 
 .gh-landing .gh-search-bar .home-primary-button {
-  padding-inline: 0.85rem;
+  padding-inline: 12px;
   box-shadow: none;
-}
-
-.gh-landing .gh-quick-chip {
-  min-height: 32px;
 }
 
 .gh-landing-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 18px;
-  overflow: hidden;
-  border: 1px solid var(--home-line);
-  border-radius: 15px;
+  gap: 12px;
+  margin-top: 14px;
 }
 
 .gh-landing-shortcuts a {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 15px clamp(13px, 2vw, 25px);
-  color: var(--home-ink);
-}
-
-.gh-landing-shortcuts a + a {
-  border-inline-start: 1px solid var(--home-line);
+  padding: 15px clamp(12px, 2vw, 20px);
+  border: 1px solid var(--home-line);
+  border-radius: 16px;
 }
 
 .gh-landing-shortcuts a:hover {
+  border-color: #9ec2ae;
   background: var(--home-surface);
-}
-
-.gh-landing-shortcuts a:focus-visible {
-  outline-offset: -3px;
-}
-
-.gh-landing-shortcuts .gh-icon-badge {
-  flex: none;
 }
 
 .gh-landing-shortcuts :is(strong, small) {
@@ -134,23 +136,75 @@
 }
 
 .gh-landing-shortcuts strong {
+  color: var(--home-ink);
   font-size: 0.9375rem;
   font-weight: 700;
 }
 
 .gh-landing-shortcuts small {
-  margin-top: 3px;
   color: var(--home-muted);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
 
+.gh-landing .gh-section {
+  padding-block: clamp(43px, 6vw, 78px);
+}
+
+.gh-landing .gh-section-head {
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.gh-landing .gh-section-head h2,
+.gh-booking-guide h2 {
+  margin: 0;
+  color: var(--home-ink);
+  font-size: clamp(1.65rem, 3.3vw, 2.45rem);
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+
+.gh-landing-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  color: var(--forest);
+  font-weight: 700;
+}
+
+.gh-landing-text-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.gh-landing .gh-icon-badge {
+  border-radius: 12px;
+}
+
 .gh-landing .gh-department-card {
-  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 82px;
+  border-radius: 16px;
+}
+
+.gh-landing .gh-department-body h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gh-landing .gh-department-body p {
+  margin-top: 4px;
+}
+
+.gh-landing .gh-doctor-card {
+  border-radius: 18px;
 }
 
 .gh-landing .gh-doctor-avatar {
-  border-radius: 12px;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
   color: var(--forest);
   font-weight: 800;
 }
@@ -160,7 +214,7 @@
   justify-content: space-between;
   gap: 8px;
   margin: auto 0 0;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--home-line);
 }
 
@@ -179,21 +233,41 @@
   flex-wrap: wrap;
 }
 
-.gh-landing .gh-step-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 13px;
+.gh-booking-guide {
+  padding: clamp(22px, 4vw, 44px);
+  border: 1px solid var(--home-line);
+  border-radius: 24px;
+  background: #edf6f0;
 }
 
-.gh-landing .gh-step-card .gh-icon-badge {
-  flex: none;
+.gh-booking-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  padding: 0;
+  margin: 26px 0 0;
+  list-style: none;
 }
 
-.gh-landing .gh-step-card p {
-  margin: 0;
+.gh-booking-steps span {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--forest);
+  font-weight: 800;
 }
 
-@media (max-width: 1100px) {
+.gh-booking-steps p {
+  max-width: 36ch;
+  margin: 5px 0 0;
+  color: var(--home-muted);
+}
+
+@media (min-width: 761px) and (max-width: 1090px) {
   .gh-landing .gh-search-bar:has(.gh-search-select) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -201,54 +275,77 @@
   .gh-landing .gh-search-select {
     grid-row: 2;
     grid-column: 1 / -1;
-    max-width: none;
     border-left: 0;
     border-top: 1px solid var(--home-line);
   }
 }
 
-@media (max-width: 850px) {
+@media (max-width: 760px) {
   .gh-landing-hero {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
   }
 
-  .gh-landing-photo {
-    aspect-ratio: 2;
-  }
-}
-
-@media (max-width: 680px) {
-  .gh-landing {
-    padding-top: 16px;
-  }
-
-  .gh-landing-hero {
-    border-radius: 17px;
-  }
-
   .gh-landing-intro {
-    padding: 22px 17px;
-  }
-
-  .gh-landing-intro h1 {
-    font-size: clamp(2rem, 8.9vw, 3rem);
+    padding: 26px 16px;
   }
 
   .gh-landing-photo {
-    aspect-ratio: 1.55;
+    aspect-ratio: 1.85;
   }
 
   .gh-landing-shortcuts {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 510px) {
+  .gh-landing-hero {
+    padding: 8px;
+    border-radius: 21px;
   }
 
-  .gh-landing-shortcuts a + a {
-    border-inline-start: 0;
+  .gh-landing-intro {
+    padding: 22px 10px;
+  }
+
+  .gh-landing-intro h1 {
+    font-size: clamp(2rem, 9vw, 2.7rem);
+  }
+
+  .gh-landing-photo {
+    border-radius: 15px;
+    aspect-ratio: 1.55;
+  }
+
+  .gh-landing .gh-search-bar,
+  .gh-landing .gh-search-bar:has(.gh-search-select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gh-landing .gh-search-bar :is(input, select) {
+    font-size: 1rem;
+  }
+
+  .gh-landing .gh-search-select {
+    border-left: 0;
     border-top: 1px solid var(--home-line);
   }
 
-  .gh-landing-shortcuts a {
-    padding-block: 11px;
+  .gh-booking-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .gh-booking-steps li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .gh-booking-steps span {
+    grid-row: span 2;
+    margin: 0;
   }
 }

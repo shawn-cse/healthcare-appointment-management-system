@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getApiErrorMessage } from '../api/api.ts';
+import { AppointmentReception } from '../components/AppointmentReception.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
+import '../styles/portal-sign-in.css';
 
 export default function LoginPage() {
   const { kind } = useParams<{ kind: string }>();
@@ -49,124 +51,101 @@ export default function LoginPage() {
     }
   };
 
+  const isPatient = portalKind === 'patient';
+
   return (
-    <>
-      <div className="auth-background">
-        <div className="container auth-container">
-          <div className="auth-card">
-            <Link className="back-link" to="/login">
-              ‹ Return to Portal Selection
-            </Link>
-            <div className="auth-icon">
-              <Icon id={portalKind === 'patient' ? 'ic-user' : 'ic-stethoscope'} />
-            </div>
-            <p className="eyebrow">
-              {portalKind === 'patient' ? 'PATIENT ACCESS' : 'AUTHORIZED CLINICAL ACCESS'}
-            </p>
-            <h1>
-              {portalKind === 'patient' ? 'Patient Sign In' : 'Doctor & Staff Sign In'}
+    <section className="portal-sign-in" aria-labelledby="portal-sign-in-title">
+      <div className="portal-sign-in-shell">
+        <Link className="portal-sign-in-back" to="/login">
+          <Icon id="ic-arrow" />
+          Sign-in options
+        </Link>
+
+        <div className="portal-sign-in-card">
+          <div className="portal-sign-in-heading">
+            <h1 id="portal-sign-in-title">
+              <span className="portal-sign-in-icon">
+                <Icon id={isPatient ? 'ic-user' : 'ic-stethoscope'} />
+              </span>
+              {isPatient ? 'Patient sign in' : 'Staff sign in'}
             </h1>
-            <p className="auth-intro">
-              {portalKind === 'patient'
-                ? 'Manage your specialist doctor consultations, appointment schedules, and visit history.'
-                : 'Authorized clinical workspace for doctors, receptionists, and hospital administration.'}
+            <p className="portal-sign-in-intro">
+              {isPatient
+                ? 'View and manage your appointments.'
+                : 'Sign in with your Green Hospital staff account.'}
             </p>
-
-            {errorMsg && (
-              <div className="form-errors" style={{ marginBottom: 14 }}>
-                {errorMsg}
-              </div>
-            )}
-
-            <form onSubmit={onSubmit} className="smart-form auth-form">
-              <div className="form-group">
-                <label htmlFor="identifier">
-                  {portalKind === 'patient'
-                    ? 'Phone Number, Username, or Email'
-                    : 'Staff Username, Email, or Phone'}
-                </label>
-                <input
-                  className="field-control"
-                  type="text"
-                  id="identifier"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  required
-                  autoComplete="username"
-                  placeholder={
-                    portalKind === 'patient'
-                      ? '01XXXXXXXXX or username'
-                      : 'Enter your staff username or ID'
-                  }
-                  autoFocus
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="password">Password</label>
-                <div className="password-wrap">
-                  <input
-                    className="field-control"
-                    type={showPassword ? 'text' : 'password'}
-                    id="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                  />
-                  <button
-                    className="password-toggle"
-                    type="button"
-                    onClick={() => setShowPassword((p) => !p)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                className="button button-primary button-full"
-                type="submit"
-                disabled={submitting}
-              >
-                {submitting ? 'Signing in…' : 'Sign In to Portal'} <Icon id="ic-arrow" />
-              </button>
-            </form>
-
-            {portalKind === 'patient' ? (
-              <p className="auth-bottom">
-                Don&apos;t have a patient account?{' '}
-                <Link to={nextUrl ? `/register?next=${encodeURIComponent(nextUrl)}` : '/register'}>
-                  Register here
-                </Link>
-              </p>
-            ) : (
-              <p className="auth-bottom muted">
-                Staff credentials are provisioned by Green Hospital Administration.
-              </p>
-            )}
           </div>
 
-          <div className="auth-side">
-            <span className="decorative-cross">
-              <svg viewBox="0 0 40 40" style={{ width: 160, height: 160, opacity: 0.12 }}>
-                <use href="#ic-hospital-logo" />
-              </svg>
-            </span>
-            <p className="eyebrow">CLINICAL EXCELLENCE</p>
-            <h2>Modern Healthcare &amp; Ethical Clinical Standards</h2>
-            <p>
-              Green Hospital provides high-standard outpatient consultations, advanced diagnostics,
-              and dedicated patient support in Mirpur, Dhaka.
-            </p>
-            <div className="auth-side-footer">
-              <Icon id="ic-map-pin" /> Mirpur, Dhaka · 24/7 Hotline: +88096100016211
+          {errorMsg && (
+            <div className="portal-sign-in-error" role="alert">
+              <Icon id="ic-alert" />
+              <span>{errorMsg}</span>
             </div>
+          )}
+
+          <form onSubmit={onSubmit} className="portal-sign-in-form" aria-busy={submitting}>
+            <div>
+              <label htmlFor="identifier">
+                {isPatient ? 'Phone, username, or email' : 'Username, email, or phone'}
+              </label>
+              <input
+                type="text"
+                id="identifier"
+                name="identifier"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                required
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="password">Password</label>
+              <div className="portal-sign-in-password">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  id="password"
+                  name="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-controls="password"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+
+            <button className="portal-sign-in-submit" type="submit" disabled={submitting}>
+              {submitting ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+
+          <div className="portal-sign-in-support">
+            {isPatient ? (
+              <>
+                <AppointmentReception />
+                <p className="portal-sign-in-register">
+                  New patient?{' '}
+                  <Link to={nextUrl ? `/register?next=${encodeURIComponent(nextUrl)}` : '/register'}>
+                    Create an account
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <p>For staff account help, contact Green Hospital Administration.</p>
+            )}
           </div>
         </div>
       </div>
-    </>
+    </section>
   );
 }
