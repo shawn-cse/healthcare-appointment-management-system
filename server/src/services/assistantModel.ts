@@ -6,7 +6,7 @@ import { findDoctorMention } from './assistantLookup.js';
 const model = 'qwen3:1.7b';
 const tools = [
   'hospital', 'departments', 'doctors', 'slots', 'policy', 'appointments', 'payments', 'refunds',
-  'support', 'request_change', 'greeting', 'medical', 'unknown',
+  'support', 'request_change', 'greeting', 'find_doctor', 'medical', 'unknown',
 ] as const;
 const topics = ['contact', 'hours', 'services', 'count', 'fees', 'profile', 'location', 'booking', 'payment', 'cancellation', 'reschedule'] as const;
 const views = ['upcoming', 'history', 'unpaid', 'all'] as const;
@@ -51,7 +51,8 @@ export type AssistantChat = z.infer<typeof chatSchema>;
 
 const instructions = `Select one Green Hospital lookup for the latest message in English or Bangla. Return JSON only.
 hospital: phone/address (contact), opening times (hours, e.g. কখন খোলা, খোলার সময়), services/about, counts (count).
-departments: list specialties. doctors: search by name/specialty; topic fees, profile, location, or booking rules; optional gender and order.
+departments: list specialties. find_doctor: the visitor asks for help finding a doctor without naming a doctor or specialty.
+doctors: search by name/specialty; topic fees, profile, location, or booking rules; optional gender and order.
 slots: look up available dates/times or book a visit. Set date (YYYY-MM-DD) and time (HH:mm) only when requested. Use the applicable doctor/specialty.
 policy: general booking, payment, cancellation or reschedule rules. request_change: patient wants to cancel or move an existing visit.
 appointments: patient's own visits or queue; view upcoming/all/history, or query their reference. payments: own charges/dues, refunds: own refund, support: own ticket status.
@@ -83,6 +84,17 @@ const weekdayPatterns = [
   /\bwednesday\b|বুধবার/iu, /\bthursday\b|বৃহস্পতিবার/iu, /\bfriday\b|শুক্রবার/iu, /\bsaturday\b|শনিবার/iu,
 ];
 const dateCue = /\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|same day|that day|that date)\b|আজ|আগামীকাল|পরশু|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার|সেদিন|ওই তারিখ/iu;
+
+const greeting = /^(?:hello|hi|hey|good (?:morning|afternoon|evening)|হ্যালো|হাই|নমস্কার|আসসালামু আলাইকুম)(?:\s+(?:hello|hi|hey|there|হ্যালো|হাই))*$/iu;
+const generalDoctorRequest = /^(?:(?:can|could|would) you |please )?(?:(?:help me )?(?:find|recommend|suggest|show)(?: me)?|i (?:need|want|am looking for)) (?:a |an |some |the )?(?:doctors?|specialists?)(?: for me)?(?: please)?$/iu;
+const banglaDoctorRequest = /^(?:আমার জন্য |দয়া করে )?(?:একজন )?(?:ডাক্তার|চিকিৎসক|বিশেষজ্ঞ)(?: খুঁজে দিন| দেখান| দরকার| চাই)$/u;
+
+function commonLookup(message: string): AssistantTool | undefined {
+  const text = message.toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (greeting.test(text)) return { tool: 'greeting' };
+  const request = text.replace(/^(?:(?:hello|hi|hey|হ্যালো|হাই)\s+)+/u, '');
+  if (generalDoctorRequest.test(request) || banglaDoctorRequest.test(request)) return { tool: 'find_doctor' };
+}
 
 function knownDate(text: string, today: string) {
   const exact = text.match(/\b\d{4}-\d{2}-\d{2}\b/u)?.[0];
@@ -189,6 +201,8 @@ export async function planAssistantLookup(chat: AssistantChat, signal: AbortSign
   if (['0', 'false'].includes((process.env.OLLAMA_ENABLED || '').toLowerCase())) {
     throw new HttpError(503, 'The assistant is temporarily unavailable.');
   }
+  const common = commonLookup(chat.message);
+  if (common) return common;
   if (active >= 2) throw new HttpError(429, 'The assistant is busy. Try again in a moment.');
   active++;
   try {

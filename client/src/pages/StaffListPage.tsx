@@ -231,7 +231,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
 
       setSessions((m.doctor_profile?.weekly || []).filter((w) => w.active).map((w) => ({
         id: w.id, weekday: w.weekday, start_time: w.start_time.slice(0, 5), end_time: w.end_time.slice(0, 5),
-        booking_mode: w.booking_mode ?? 'default',
+        booking_mode: w.booking_mode ?? 'unlimited',
         minutes_per_patient: w.minutes_per_patient ?? null,
         capacity: w.minutes_per_patient ? w.capacity ?? 30 : 30,
       })));

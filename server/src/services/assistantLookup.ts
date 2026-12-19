@@ -299,7 +299,7 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
         ]);
         return { text: t(`The current public directory lists ${doctors} doctors across ${departments} specialties.`, `বর্তমান প্রকাশিত তালিকায় ${departments}টি বিভাগে ${doctors} জন চিকিৎসক রয়েছেন।`), links: [contact] };
       }
-      if (plan.topic === 'services') return {
+      if (plan.topic === 'services' || !plan.topic) return {
         text: t(`${env.hospitalName} offers outpatient specialist consultations, diagnostics and 24/7 emergency care.`, `${env.hospitalName}-এ বিশেষজ্ঞ বহির্বিভাগ, ডায়াগনস্টিক সেবা ও ২৪/৭ জরুরি বিভাগ রয়েছে।`),
         links: [{ href: '/about', label: t('About the hospital', 'হাসপাতাল সম্পর্কে') }, contact],
       };
@@ -330,13 +330,17 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
       return { text: policy, links: [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }] };
     }
     case 'doctors': return doctorAnswer(plan, t);
+    case 'find_doctor': return {
+      text: t('Which specialty or doctor are you looking for?', 'আপনি কোন বিভাগের বিশেষজ্ঞ বা কোন চিকিৎসককে খুঁজছেন?'),
+      links: [{ href: '/doctors', label: t('Browse doctors', 'চিকিৎসকের তালিকা') }],
+    };
     case 'slots': return slotAnswer(plan, t, Boolean(user?.isActive));
     case 'appointments': case 'payments': case 'refunds': case 'support': case 'request_change': return patientAnswer(plan, user, t);
     case 'medical': return {
       text: t('I can help find a department or arrange a visit. Please ask a licensed clinician about symptoms, test results, or medication. If you need urgent help, contact the emergency department.', 'বিভাগ খুঁজতে বা ভিজিট বুক করতে সাহায্য করতে পারি। উপসর্গ, পরীক্ষার ফল বা ওষুধ নিয়ে নিবন্ধিত চিকিৎসকের পরামর্শ নিন। জরুরি সহায়তার জন্য জরুরি বিভাগে যোগাযোগ করুন।'),
       links: [contact, { href: '/doctors', label: t('Find a doctor', 'চিকিৎসক খুঁজুন') }],
     };
-    case 'greeting': return { text: t('How can I help? Ask about the hospital, a doctor, or a consultation time.', 'কীভাবে সাহায্য করতে পারি? হাসপাতাল, চিকিৎসক বা পরামর্শের সময় নিয়ে জানতে চান?') };
+    case 'greeting': return { text: t('Hello. How can I help you today?', 'স্বাগতম। আজ আপনাকে কীভাবে সাহায্য করতে পারি?') };
     default: return { text: t('I couldn’t verify that from the hospital information I can access. Try asking about a doctor, an available visit, or hospital services.', 'হাসপাতালের যে তথ্য আমার কাছে আছে, তা দিয়ে এটি যাচাই করতে পারিনি। চিকিৎসক, খালি সেশন বা হাসপাতালের সেবা সম্পর্কে জানতে পারেন।'), links: [contact] };
   }
 }

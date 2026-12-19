@@ -327,6 +327,32 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     }
   });
 
+  it('greets visitors and asks which doctor they need before querying the live directory', async () => {
+    const model = vi.fn(async () => Response.json({ message: { content: '{"tool":"hospital","topic":"contact"}' } }));
+    vi.stubGlobal('fetch', model);
+    try {
+      await prisma.user.create({
+        data: { username: 'assistant.patient', role: 'patient', password: patientUser.password },
+      });
+      const signedIn = await request(app).post('/api/auth/login')
+        .send({ identifier: 'assistant.patient', password: 'securePatient123!', portal: 'patient' }).expect(200);
+      const ask = (message: string) => request(app).post('/api/assistant/chat')
+        .set('Authorization', `Bearer ${signedIn.body.token}`).send({ message }).expect(200);
+      const greeting = await request(app).post('/api/assistant/chat').send({ message: 'hello hi' }).expect(200);
+      expect(greeting.body.text).toBe('Hello. How can I help you today?');
+      expect((await ask('find doctor for me')).body.text).toBe('Which specialty or doctor are you looking for?');
+      expect((await ask('হ্যালো')).body).toMatchObject({ language: 'bn', text: 'স্বাগতম। আজ আপনাকে কীভাবে সাহায্য করতে পারি?' });
+      expect((await ask('একজন ডাক্তার খুঁজে দিন')).body.links[0].href).toBe('/doctors');
+      expect(model).not.toHaveBeenCalled();
+      const result = await ask('Cardiologist');
+      expect(result.body.focus).toBe('Cardiology');
+      expect(result.body.cards[0].title).toContain('Karim Doctor');
+      expect(model).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('scopes patient assistant records and requires a patient-owned review with explicit confirmation', async () => {
     const plan: Record<string, unknown> = { tool: 'appointments', view: 'all' };
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: { content: JSON.stringify(plan) } })));
@@ -1122,11 +1148,46 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     await request(app).put(`${endpoint}/${id}`).set('Authorization', `Bearer ${doctorToken}`)
       .send({ ...week, end_time: '14:00', minutes_per_patient: null }).expect(200);
     const hidden = await publicSlot();
+    expect(hidden.is_full).toBe(false);
     expect(hidden.visible_remaining).toBeUndefined();
     expect(hidden.capacity).toBeUndefined();
     const preserved = await prisma.appointment.findUniqueOrThrow({ where: { id: booked.id }, include: { slot: true } });
     expect(preserved.slot.id).toBe(slot.id);
     expect(preserved.slot.endTime).toEqual(slot.endTime);
+  });
+
+  it('migrates legacy weekly queues to unlimited while preserving bookings and standalone sessions', async () => {
+    const [rule, legacySlot] = await Promise.all([
+      prisma.weeklyAvailability.findFirstOrThrow({ where: { doctorId: docProfile.id } }),
+      prisma.appointmentSlot.findUniqueOrThrow({ where: { id: slotOneId } }),
+    ]);
+    await prisma.weeklyAvailability.update({ where: { id: rule.id }, data: { unlimited: false } });
+    await prisma.appointmentSlot.update({ where: { id: legacySlot.id }, data: { templateId: rule.id } });
+    const booking = await createAppointment({ actor: patientUser, slotId: legacySlot.id });
+    const history = await prisma.appointmentSlot.create({ data: {
+      doctorId: rule.doctorId, templateId: rule.id, date: addDaysDate(legacySlot.date, -14),
+      startTime: rule.startTime, endTime: rule.endTime, capacity: 1,
+    } });
+    await ensureDatabaseSchema();
+    await ensureDatabaseSchema();
+    expect(await prisma.weeklyAvailability.findUniqueOrThrow({ where: { id: rule.id } })).toMatchObject({ unlimited: true });
+    expect(await prisma.appointmentSlot.findUniqueOrThrow({ where: { id: legacySlot.id } })).toMatchObject({ unlimited: true });
+    expect(await prisma.appointmentSlot.findUniqueOrThrow({ where: { id: history.id } })).toMatchObject({ unlimited: false });
+    expect(await prisma.appointmentSlot.findUniqueOrThrow({ where: { id: slotTwoId } })).toMatchObject({ unlimited: false });
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: booking.id } })).toMatchObject({
+      slotId: legacySlot.id, serialNumber: 1, consultationTime: null,
+    });
+    expect(await createAppointment({ actor: otherPatientUser, slotId: legacySlot.id }))
+      .toMatchObject({ serialNumber: 2, consultationTime: null });
+    const schedule = `/api/catalog/schedules/weekly/${docProfile.id}/${rule.id}`;
+    const extended = { weekday: rule.weekday, start_time: '15:00', end_time: '15:45', capacity: 3, minutes_per_patient: 15 };
+    const save = (booking_mode: string) => request(app).put(schedule)
+      .set('Authorization', `Bearer ${doctorToken}`).send({ ...extended, booking_mode });
+    await save('default').expect(400);
+    await save('limited').expect(200);
+    expect(await prisma.appointmentSlot.findUniqueOrThrow({ where: { id: legacySlot.id } })).toMatchObject({
+      isOpen: true, unlimited: false, minutesPerPatient: 15, endTime: parseTimeStr('15:45'),
+    });
   });
 
   it('assigns exact intervals to patient and desk bookings while unlimited sessions keep queue-only bookings', async () => {

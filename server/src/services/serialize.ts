@@ -367,7 +367,7 @@ export function serializeWeekly(w: WeeklyAvailability) {
     end_time_12h: timeTo12h(w.endTime),
     duration_minutes: w.durationMinutes,
     minutes_per_patient: w.minutesPerPatient,
-    booking_mode: w.unlimited ? 'unlimited' : w.minutesPerPatient !== null ? 'limited' : 'default',
+    booking_mode: w.unlimited || w.minutesPerPatient === null ? 'unlimited' : 'limited',
     capacity: w.capacity,
     active: w.active,
   };

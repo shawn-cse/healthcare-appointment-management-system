@@ -727,7 +727,7 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
     const existing = weeklyId ? await tx.weeklyAvailability.findFirst({ where: { id: weeklyId, doctorId } }) : null;
     if (weeklyId && !existing) throw new HttpError(404, 'Weekly schedule pattern not found.');
     const plan = validatePatientPlan(startTime, endTime,
-      patientPlanFromInput(req.body ?? {}, existing ?? { minutesPerPatient: null, capacity: 1, unlimited: false }));
+      patientPlanFromInput(req.body ?? {}, existing ?? { minutesPerPatient: null, capacity: 1, unlimited: true }));
     const conflict = await tx.weeklyAvailability.findFirst({ where: { doctorId, weekday, active: true, startTime: { lt: endTime }, endTime: { gt: startTime }, ...(weeklyId ? { id: { not: weeklyId } } : {}) } });
     if (conflict) throw new HttpError(409, 'This period overlaps another consultation period for the doctor.');
     await assertNoRoomWeeklyConflict(tx, {

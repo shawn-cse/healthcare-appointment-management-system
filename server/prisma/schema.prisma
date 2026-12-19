@@ -184,7 +184,7 @@ model WeeklyAvailability {
   endTime           DateTime @map("end_time")
   durationMinutes   Int      @default(30) @map("duration_minutes")
   minutesPerPatient Int?     @map("minutes_per_patient")
-  unlimited         Boolean  @default(false)
+  unlimited         Boolean  @default(true)
   capacity          Int      @default(1)
   active            Boolean  @default(true)
 

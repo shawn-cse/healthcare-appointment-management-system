@@ -204,7 +204,7 @@ export async function syncWeeklySlots(tx: Prisma.TransactionClient, rule: Weekly
   for (const slot of slots) {
     if (localStartUtc(slot.date, slot.startTime) <= now) continue;
     const sameStart = pythonWeekday(slot.date) === rule.weekday && +slot.startTime === +rule.startTime;
-    const timedExtension = slot.minutesPerPatient !== null && rule.minutesPerPatient !== null && +rule.endTime > +slot.endTime;
+    const timedExtension = rule.minutesPerPatient !== null && +rule.endTime > +slot.endTime;
     if (rule.active && sameStart && (+slot.endTime === +rule.endTime || timedExtension)) {
       const capacity = weeklyCapacity(rule, fallback);
       if (timedExtension || capacity !== slot.capacity || rule.unlimited !== slot.unlimited || rule.minutesPerPatient !== slot.minutesPerPatient) {

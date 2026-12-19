@@ -99,7 +99,7 @@ export interface WeeklyAvailability {
   end_time_12h: string;
   duration_minutes?: number;
   minutes_per_patient?: number | null;
-  booking_mode?: 'default' | 'unlimited' | 'limited';
+  booking_mode?: 'unlimited' | 'limited';
   capacity?: number;
   active: boolean;
   slot?: AppointmentSlot | null;

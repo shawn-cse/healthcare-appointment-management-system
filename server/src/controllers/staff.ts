@@ -96,7 +96,7 @@ function parseScheduleInputs(body: Record<string, unknown>): ParsedScheduleInput
       const id = item.id != null && /^\d+$/.test(String(item.id)) ? BigInt(String(item.id)) : undefined;
       if (id && rules.some((rule) => rule.id === id)) throw new HttpError(400, 'Each consultation period can be edited only once.');
       const patientPlan = item.minutes_per_patient === undefined && item.booking_mode === undefined ? undefined
-        : validatePatientPlan(st, et, patientPlanFromInput(item, { capacity: cap, minutesPerPatient: null, unlimited: false }));
+        : validatePatientPlan(st, et, patientPlanFromInput(item, { capacity: cap, minutesPerPatient: null, unlimited: true }));
       rules.push({ id, weekday: wd, startTime: st, endTime: et, durationMinutes: dur, capacity: cap, patientPlan });
     }
     const dayNums = Array.from(new Set(rules.map((r) => r.weekday))).sort((a, b) => a - b);
@@ -479,7 +479,7 @@ export async function createStaff(req: Request, res: Response): Promise<void> {
             startTime: r.startTime,
             endTime: r.endTime,
             durationMinutes: r.durationMinutes,
-            ...(r.patientPlan ?? { capacity: r.capacity }),
+            ...(r.patientPlan ?? { capacity: r.capacity, unlimited: true }),
             active: true,
           },
         });
@@ -710,7 +710,7 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
             await tx.weeklyAvailability.create({
               data: {
                 doctorId: doc.id, weekday: rule.weekday, startTime: rule.startTime, endTime: rule.endTime,
-                durationMinutes: rule.durationMinutes, ...(rule.patientPlan ?? { capacity: rule.capacity }), active: true,
+                durationMinutes: rule.durationMinutes, ...(rule.patientPlan ?? { capacity: rule.capacity, unlimited: true }), active: true,
               },
             });
           }

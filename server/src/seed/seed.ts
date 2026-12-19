@@ -178,6 +178,11 @@ export const SCHEDULE_PATTERNS = [
   { days: [6, 1, 3], start: '17:00', end: '21:00', dur: 240, daysStr: '6,1,3' },
 ];
 
+const demoSessionLimits: Record<string, { weekday: number; capacity: number; minutesPerPatient: number }> = {
+  karim: { weekday: 0, capacity: 30, minutesPerPatient: 5 },
+  'kamrul.hasan': { weekday: 1, capacity: 24, minutesPerPatient: 10 },
+};
+
 export const CHAMBER_SPECS: Array<[string, string, string]> = [
   ['', 'Room 101', 'Ground Floor, Outpatient Wing'],
   ['', 'Room 102', 'Ground Floor, Diagnostic OPD'],
@@ -295,6 +300,7 @@ async function seedDemoActivity(
       ...shared, reference: visit.reference, slotId: slot.id, patientId: visit.patient.id,
       guestName: `${visit.patient.firstName} ${visit.patient.lastName}`, guestPhone: visit.patient.phone || '',
       status: visit.status, paymentStatus: visit.paymentStatus, createdAt,
+      ...(slot.minutesPerPatient ? { consultationTime: slot.startTime, consultationMinutes: slot.minutesPerPatient } : {}),
       ...(cancelled ? { cancelledById: doctor.userId, cancellationReason: 'Consultation session was cancelled.' } : {}),
     } });
     bookings.push(booking);
@@ -560,7 +566,9 @@ async function seedStarterData(db: Prisma.TransactionClient, defaultPasswordHash
         });
       }
 
+      const demoLimit = demoSessionLimits[username];
       for (const w of assigned.sched.days) {
+        const limit = demoLimit?.weekday === w ? demoLimit : undefined;
         await db.weeklyAvailability.create({
           data: {
             doctorId: doc.id,
@@ -568,7 +576,9 @@ async function seedStarterData(db: Prisma.TransactionClient, defaultPasswordHash
             startTime: parseTimeStr(assigned.sched.start)!,
             endTime: parseTimeStr(assigned.sched.end)!,
             durationMinutes: assigned.sched.dur,
-            capacity: maxCap,
+            capacity: limit?.capacity ?? maxCap,
+            minutesPerPatient: limit?.minutesPerPatient ?? null,
+            unlimited: !limit,
             active: true,
           },
         });
@@ -637,6 +647,7 @@ async function seedStarterData(db: Prisma.TransactionClient, defaultPasswordHash
         endTime: parseTimeStr('20:30')!,
         durationMinutes: 150,
         capacity: 35,
+        unlimited: true,
         active: true,
       },
     });

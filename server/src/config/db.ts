@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { localTodayDate } from '../utils/dateTime.js';
 import { SERVER_ROOT } from './env.js';
 
 const globalForPrisma = globalThis as unknown as {
@@ -116,6 +117,22 @@ export async function ensureDatabaseSchema(): Promise<void> {
       if (!appointments.some(({ name }) => name === 'consultation_minutes')) {
         await tx.$executeRaw`ALTER TABLE "hospital_appointment" ADD COLUMN "consultation_minutes" INTEGER`;
       }
+      // Convert legacy weekly rules and their open occurrences without changing booked visits.
+      await tx.$executeRaw`
+        UPDATE "hospital_appointmentslot" AS slot SET "unlimited" = true
+        WHERE slot."is_open" = true AND slot."date" >= ${+localTodayDate()}
+          AND slot."minutes_per_patient" IS NULL AND slot."unlimited" = false
+          AND EXISTS (
+            SELECT 1 FROM "hospital_weeklyavailability" AS rule
+            WHERE rule."id" = slot."template_id" AND rule."active" = true
+              AND rule."minutes_per_patient" IS NULL AND rule."unlimited" = false
+              AND rule."start_time" = slot."start_time" AND rule."end_time" = slot."end_time"
+          )
+      `;
+      await tx.weeklyAvailability.updateMany({
+        where: { minutesPerPatient: null, unlimited: false },
+        data: { unlimited: true },
+      });
     });
 
     for (const ddl of NON_DESTRUCTIVE_INDEX_SQL) {

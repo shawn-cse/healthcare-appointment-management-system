@@ -45,7 +45,7 @@ export function WeeklyFormPage() {
             setStartTime(found.start_time.slice(0, 5));
             setEndTime(found.end_time.slice(0, 5));
             setPlan({
-              booking_mode: found.booking_mode ?? 'default',
+              booking_mode: found.booking_mode ?? 'unlimited',
               minutes_per_patient: found.minutes_per_patient ?? null,
               capacity: found.minutes_per_patient ? found.capacity ?? 30 : 30,
             });

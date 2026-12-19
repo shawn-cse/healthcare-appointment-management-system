@@ -24,12 +24,11 @@ export function validatePatientPlan(start: Date, end: Date, plan: PatientPlan): 
 }
 
 export function patientPlanFromInput(input: Record<string, unknown>, existing: PatientPlan): PatientPlan {
-  if (input.booking_mode === 'unlimited' || input.booking_mode === 'default') {
-    return { ...existing, minutesPerPatient: null, unlimited: input.booking_mode === 'unlimited' };
+  if (input.booking_mode === 'unlimited' || (input.booking_mode === undefined && input.minutes_per_patient === null)) {
+    return { ...existing, minutesPerPatient: null, unlimited: true };
   }
   if (input.booking_mode !== undefined && input.booking_mode !== 'limited') throw new HttpError(400, 'Select a valid booking mode.');
   if (input.minutes_per_patient === undefined && input.booking_mode === undefined) return existing;
-  if (input.minutes_per_patient === null && input.booking_mode === undefined) return { ...existing, minutesPerPatient: null, unlimited: false };
   if (typeof input.minutes_per_patient !== 'number' || (input.capacity !== undefined && typeof input.capacity !== 'number')) {
     throw new HttpError(400, 'Enter numeric visit length and patient limit.');
   }

@@ -6,13 +6,13 @@ Hospital appointment, scheduling, payment, and patient support system. Built wit
 
 Double-click `run-project.bat`. It checks Node.js 22+, pnpm 9+, and project dependencies, then builds the app and opens [localhost:8000](http://localhost:8000). Press **Ctrl+C** to stop it.
 
-Online, the launcher installs missing tools and prepares Ollama with `qwen3:1.7b` in the background. Offline, it skips downloads and builds if the required dependencies are installed or cached. AI works offline when Ollama and the model are already installed. The hospital can run without AI.
+Online, the launcher installs missing tools and prepares Ollama in the background. Offline, it builds with installed or cached dependencies. The hospital runs independently of Ollama.
 
 `-Offline` forces offline mode. `-NoAI` disables AI. `-NoBrowser` skips opening the browser.
 
 ## Green Hospital AI
 
-The launcher sets up AI automatically. For manual setup, [install Ollama for Windows](https://ollama.com/download/windows), open Ollama, and run:
+For manual setup, [install Ollama for Windows](https://ollama.com/download/windows), open Ollama, and run the following command.
 
 ```powershell
 ollama pull qwen3:1.7b
@@ -30,6 +30,8 @@ Use the password `abc123` for the seeded demo accounts.
 | Doctor & Staff | Doctor | `karim` |
 | Doctor & Staff | Receptionist | `shirin` |
 | Patient | Patient | `patient1` |
+
+Fresh demo data includes Limited sessions for Karim Hassan (Monday, 30 patients at 5 minutes each) and Kamrul Hasan (Tuesday, 24 patients at 10 minutes each). Other periods use Unlimited booking.
 
 ## Development
 

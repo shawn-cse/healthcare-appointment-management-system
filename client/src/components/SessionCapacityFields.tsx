@@ -1,12 +1,12 @@
 import { useId } from 'react';
 
 export interface SessionCapacity {
-  booking_mode: 'default' | 'unlimited' | 'limited';
+  booking_mode: 'unlimited' | 'limited';
   minutes_per_patient: number | null;
   capacity: number;
 }
 
-export const defaultSessionCapacity: SessionCapacity = { booking_mode: 'default', minutes_per_patient: null, capacity: 30 };
+export const defaultSessionCapacity: SessionCapacity = { booking_mode: 'unlimited', minutes_per_patient: null, capacity: 30 };
 
 export function sessionLength(start: string, end: string) {
   const toMinutes = (value: string) => {
@@ -46,7 +46,6 @@ export function SessionCapacityFields({ value, start, end, onChange, onExtend }:
         const booking_mode = event.target.value as SessionCapacity['booking_mode'];
         onChange({ ...value, booking_mode, minutes_per_patient: booking_mode === 'limited' ? value.minutes_per_patient ?? 5 : value.minutes_per_patient });
       }}>
-        <option value="default">Default schedule</option>
         <option value="unlimited">Unlimited patients</option>
         <option value="limited">Limited patients with appointment times</option>
       </select>
