@@ -498,7 +498,7 @@ export default function AppointmentsPage() {
                   <SortableColumn name="visit" sort={sort} onChange={(sort) => setParam({ sort })}>Visit Type</SortableColumn>
                   <SortableColumn name="payment" sort={sort} onChange={(sort) => setParam({ sort })}>Payment</SortableColumn>
                   <SortableColumn name="status" sort={sort} onChange={(sort) => setParam({ sort })}>Appointment Status</SortableColumn>
-                  {user?.role === 'admin' && <th>Details</th>}
+                  <th>Details</th>
                   <th className="no-print" style={{ width: isPatient ? 136 : 184 }}>
                     {isPatient ? 'Report Issue' : 'Actions'}
                   </th>
@@ -588,17 +588,15 @@ export default function AppointmentsPage() {
                         </div>
                       )}
                     </td>
-                    {user?.role === 'admin' && (
-                      <td style={{ maxWidth: 230, fontSize: '0.82rem' }}>
-                        {ap.notes && <div><strong>Note:</strong> {ap.notes}</div>}
-                        {ap.refund_request?.reason && (
-                          <div className="muted">Refund: {ap.refund_request.reason}</div>
-                        )}
-                        <div className="muted" style={{ fontSize: '0.76rem' }}>
-                          Booked {formatDateTime(ap.created_at)}
-                        </div>
-                      </td>
-                    )}
+                    <td style={{ maxWidth: 230, fontSize: '0.82rem' }}>
+                      {ap.notes && <div><strong>Note:</strong> {ap.notes}</div>}
+                      {user?.role === 'admin' && ap.refund_request?.reason && (
+                        <div className="muted">Refund: {ap.refund_request.reason}</div>
+                      )}
+                      <div className="muted" style={{ fontSize: '0.76rem' }}>
+                        Booked {formatDateTime(ap.created_at)}
+                      </div>
+                    </td>
                     <td className="no-print">
                       {isPatient ? (
                         <Link className="button button-small button-outline" to={`/complaints/new?appointment=${ap.id}&issue=1`}>Report Issue</Link>
