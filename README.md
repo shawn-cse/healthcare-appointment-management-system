@@ -4,9 +4,11 @@ Hospital appointment, scheduling, payment, and patient support system. Built wit
 
 ## Run on Windows
 
-Double-click `run-project.bat`. It checks Node.js 22+, pnpm 9+, and project dependencies, then builds the app and opens [localhost:8000](http://localhost:8000). Press **Ctrl+C** to stop it.
+Double-click `run-project.bat`. It reuses installed tools and cached packages, downloads anything missing when online, then builds the app and opens [localhost:8000](http://localhost:8000). Press **Ctrl+C** to stop it.
 
-Online, the launcher installs missing tools and prepares Ollama in the background. Offline, it builds with installed or cached dependencies. The hospital runs independently of Ollama.
+Offline, it builds with installed or cached dependencies. Run it online once if required downloads are missing. Ollama is prepared in the background, and the app runs while AI setup finishes.
+
+The repository includes the settings for SSLCommerz sandbox checkout and the seed data for a fresh SQLite database. Online checkout needs internet access. Reception payments can be recorded offline.
 
 `-Offline` forces offline mode. `-NoAI` disables AI. `-NoBrowser` skips opening the browser.
 

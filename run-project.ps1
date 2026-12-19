@@ -40,6 +40,12 @@ function Find-Command([string]$Name) {
   if ($command) { return $command.Source }
 }
 
+function Find-Pnpm {
+  $command = Find-Command 'pnpm.cmd'
+  if ($command) { return $command }
+  return Find-Command 'pnpm.exe'
+}
+
 function Test-Network([string]$Url) {
   if ($Offline) { return $false }
   try {
@@ -155,8 +161,10 @@ function Test-Dependencies {
 
 function Test-ToolVersion([string]$Tool, [int]$Minimum) {
   if (-not $Tool) { return $false }
-  $value = & $Tool --version
-  return $LASTEXITCODE -eq 0 -and $value -match '^v?(\d+)\.' -and [int]$Matches[1] -ge $Minimum
+  try {
+    $value = & $Tool --version 2>$null
+    return $LASTEXITCODE -eq 0 -and ($value -join "`n") -match '(?m)^v?(\d+)\.' -and [int]$Matches[1] -ge $Minimum
+  } catch { return $false }
 }
 
 try {
@@ -173,7 +181,7 @@ try {
   Refresh-Path
 
   $node = Find-Command 'node.exe'
-  $pnpm = Find-Command 'pnpm.cmd'
+  $pnpm = Find-Pnpm
   $needNode = -not (Test-ToolVersion $node 22)
   $needPnpm = $needNode -or -not (Test-ToolVersion $pnpm 9)
   $stampFile = Join-Path $CacheDirectory 'dependencies'
@@ -197,10 +205,11 @@ try {
 
   if (-not $alreadyRunning) {
     if ($needNode) {
+      if ($Offline) { throw 'Node.js 22 or later is missing. Connect to the internet and rerun the launcher for first-time setup.' }
       $winget = Find-Command 'winget.exe'
       if (-not $winget -or -not (Test-Network 'https://nodejs.org')) { throw 'Node.js 22 or later is required. Install it from https://nodejs.org, then rerun the launcher.' }
       Write-Host '[Setup] Installing Node.js LTS with Windows Package Manager.'
-      & $winget install --exact --id OpenJS.NodeJS.LTS --source winget --disable-interactivity --accept-package-agreements --accept-source-agreements
+      & $winget install --exact --id OpenJS.NodeJS.LTS --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
       Refresh-Path
       $node = Find-Command 'node.exe'
       if (-not (Test-ToolVersion $node 22)) {
@@ -211,6 +220,8 @@ try {
         }
       }
       if (-not (Test-ToolVersion $node 22)) { throw 'Node.js installation did not provide a working Node.js 22 or later.' }
+      $pnpm = Find-Pnpm
+      $needPnpm = -not (Test-ToolVersion $pnpm 9)
     }
     if ($needPnpm) {
       $npm = Find-Command 'npm.cmd'
@@ -228,7 +239,7 @@ try {
         $env:Path = $npmPrefix + ';' + $env:Path
         $pnpm = $installedPnpm
       } else {
-        $pnpm = Find-Command 'pnpm.cmd'
+        $pnpm = Find-Pnpm
       }
       if (-not (Test-ToolVersion $pnpm 9)) { throw 'Could not install pnpm. Check the npm output above.' }
     }
@@ -237,14 +248,21 @@ try {
     if ($needsSync -and -not $SkipInstall) {
       Write-Host '[Setup] Checking locked dependencies in the local pnpm store.'
       & $pnpm install --frozen-lockfile --offline
-      if ($LASTEXITCODE -ne 0) {
-        if (-not (Test-Network 'https://registry.npmjs.org/pnpm')) { throw 'Offline dependency setup failed. Check the error above. Missing packages require an online run.' }
+      $dependenciesSynced = $LASTEXITCODE -eq 0
+      if (-not $dependenciesSynced -and (Test-Network 'https://registry.npmjs.org/pnpm')) {
         Write-Host '[Setup] Downloading required packages.'
         & $pnpm install --frozen-lockfile --prefer-offline --config.fetch-retries=1 --config.fetch-timeout=20000
         if ($LASTEXITCODE -ne 0) { throw 'Dependency setup failed. Check the package or lockfile error above.' }
+        $dependenciesSynced = $true
       }
-      $null = New-Item -ItemType Directory -Path $CacheDirectory -Force
-      Set-Content -LiteralPath $stampFile -Value $stamp -Encoding ascii
+      if ($dependenciesSynced) {
+        $null = New-Item -ItemType Directory -Path $CacheDirectory -Force
+        Set-Content -LiteralPath $stampFile -Value $stamp -Encoding ascii
+      } elseif (Test-Dependencies) {
+        Write-Warning 'Could not sync dependencies offline. Continuing with the installed packages.'
+      } else {
+        throw 'Required packages are missing from the local cache. Connect to the internet and rerun the launcher.'
+      }
     } else {
       Write-Host '[Setup] Using the existing dependencies.'
     }
@@ -297,14 +315,14 @@ try {
 
   $browserJob = $null
   if (-not $NoBrowser) {
-    $browserJob = Start-Job -ArgumentList $AppUrl, $BackendPort -ScriptBlock {
-      param($url, $port)
+    $browserJob = Start-Job -ArgumentList $AppUrl -ScriptBlock {
+      param($url)
       $deadline = (Get-Date).AddSeconds(75)
       do {
         try {
-          $health = Invoke-RestMethod "http://127.0.0.1:${port}/health" -TimeoutSec 2
+          $health = Invoke-RestMethod "$url/api/health" -TimeoutSec 2
           $page = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2
-          if ($health.status -eq 'ok' -and $page.Content -match '<title>Green Hospital') { Start-Process $url; return }
+          if ($health.status -eq 'ok' -and $health.db -eq 'connected' -and $page.Content -match '<title>Green Hospital') { Start-Process $url; return }
         } catch {}
         Start-Sleep -Milliseconds 650
       } while ((Get-Date) -lt $deadline)
