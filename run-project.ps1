@@ -5,8 +5,7 @@ param(
   [switch]$NoBrowser,
   [switch]$NoAI,
   [switch]$Offline,
-  [switch]$DryRun,
-  [switch]$PrepareOllama
+  [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,16 +98,17 @@ function Initialize-Ollama {
   $mutex = [Threading.Mutex]::new($false, 'Local\GreenHospitalOllamaSetup')
   $locked = $false
   try {
-    try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
-    if (-not $locked) { return }
+    try { $locked = $mutex.WaitOne() } catch [Threading.AbandonedMutexException] { $locked = $true }
     $url = Get-OllamaUrl
     $tags = Get-OllamaTags $url
-    if ($tags.models.name -contains $Model) { Write-Output "Ollama is ready with $Model."; return }
+    if ($tags.models.name -contains $Model) { Write-Host "[AI] Ollama is ready with $Model."; return }
     $ollama = Find-Ollama
     if (-not $ollama -and -not $tags) {
+      if ($Offline) { throw 'Ollama is missing. Run the launcher online to install it.' }
       $winget = Find-Command 'winget.exe'
       if (-not $winget) { throw 'Windows Package Manager is unavailable. Install Ollama from https://ollama.com/download/windows.' }
       if (-not (Test-Network 'https://ollama.com')) { throw 'Ollama is missing and the installer is unreachable. Run again with internet access.' }
+      Write-Host '[AI] Installing Ollama with Windows Package Manager.'
       & $winget install --exact --id Ollama.Ollama --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
       Refresh-Path
       $ollama = Find-Ollama
@@ -117,22 +117,28 @@ function Initialize-Ollama {
     }
     $env:OLLAMA_HOST = $url.GetLeftPart([UriPartial]::Authority)
     if (-not $tags -and $ollama) {
-      Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+      Write-Host '[AI] Starting Ollama.'
+      $null = New-Item -ItemType Directory -Path $CacheDirectory -Force
+      $serverLog = Join-Path $CacheDirectory 'ollama-server.log'
+      Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden `
+        -RedirectStandardError $serverLog -RedirectStandardOutput (Join-Path $CacheDirectory 'ollama-server-output.log')
       $deadline = (Get-Date).AddSeconds(18)
       do {
         Start-Sleep -Milliseconds 450
         $tags = Get-OllamaTags $url
       } while (-not $tags -and (Get-Date) -lt $deadline)
     }
-    if (-not $tags) { throw "Ollama could not start on $url. Check for a port conflict and see the Ollama server log." }
-    if ($tags.models.name -contains $Model) { Write-Output "Ollama is ready with $Model."; return }
-    Write-Output "Preparing $Model. The hospital can be used while the model downloads."
-    if (-not (Test-Network 'https://registry.ollama.ai/v2/')) { throw "$Model is missing. The Ollama registry is unreachable. Run again with internet access." }
-    if (-not $ollama) { throw "The Ollama CLI is missing. Install it and run 'ollama pull $Model'." }
-    & $ollama pull $Model
-    $tags = Get-OllamaTags $url
-    if ($LASTEXITCODE -ne 0 -or $tags.models.name -notcontains $Model) { throw "The model download failed. Rerun the launcher to retry $Model." }
-    Write-Output "Ollama is ready with $Model."
+    if (-not $tags) { throw "Ollama could not start on $url. Check for a port conflict and see $serverLog." }
+    if ($tags.models.name -notcontains $Model) {
+      if (-not (Test-Network 'https://registry.ollama.ai/v2/')) { throw "$Model is missing. Run the launcher with internet access to download it." }
+      if (-not $ollama) { throw "The Ollama CLI is missing. Install it and run 'ollama pull $Model'." }
+      Write-Host "[AI] Downloading $Model before building Green Hospital."
+      & $ollama pull $Model
+      if ($LASTEXITCODE -ne 0 -or (Get-OllamaTags $url).models.name -notcontains $Model) {
+        throw "The model download failed. Rerun the launcher to retry $Model."
+      }
+    }
+    Write-Host "[AI] Ollama is ready with $Model."
   } finally {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
@@ -168,10 +174,6 @@ function Test-ToolVersion([string]$Tool, [int]$Minimum) {
 }
 
 try {
-  if ($PrepareOllama) {
-    Initialize-Ollama
-    exit 0
-  }
   Write-Host 'Green Hospital | Windows startup' -ForegroundColor Green
   $BackendPort = 0
   if (-not [int]::TryParse((Read-Setting 'PORT' '5000'), [ref]$BackendPort) -or $BackendPort -lt 1 -or $BackendPort -gt 65535 -or $BackendPort -eq 8000) {
@@ -266,51 +268,28 @@ try {
     } else {
       Write-Host '[Setup] Using the existing dependencies.'
     }
-
-    if (-not $SkipBuild) {
-      Write-Host '[Build] Compiling the API and website.'
-      & $pnpm run build
-      if ($LASTEXITCODE -ne 0) { throw 'Build failed. Check the compiler output above.' }
-    }
   }
 
   if ($NoAI) { $env:OLLAMA_ENABLED = '0' }
   if ($aiEnabled) {
+    Write-Host '[AI] Checking Ollama and the local model.'
     try {
-      $url = Get-OllamaUrl
-      $tags = Get-OllamaTags $url
-      if ($tags.models.name -contains $Model) {
-        Write-Host "[AI] Ollama is ready with $Model."
-      } elseif ($Offline -and ($tags -or -not (Find-Ollama))) {
-        Write-Warning "Ollama or $Model is missing. AI setup needs an online run."
-      } else {
-        $null = New-Item -ItemType Directory -Path $CacheDirectory -Force
-        $aiLog = Join-Path $CacheDirectory 'ollama.log'
-        $aiError = Join-Path $CacheDirectory 'ollama-error.log'
-        $shell = (Get-Process -Id $PID).Path
-        $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -PrepareOllama"
-        if ($Offline) { $arguments += ' -Offline' }
-        # A second launcher can reuse the running helper without replacing its logs.
-        try {
-          $guard = [IO.File]::Open((Join-Path $CacheDirectory 'ollama-launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-          try {
-            $pidFile = Join-Path $CacheDirectory 'ollama.pid'
-            $helperId = if (Test-Path -LiteralPath $pidFile) { (Get-Content -LiteralPath $pidFile -Raw).Trim() -as [int] }
-            if (-not $helperId -or -not (Get-Process -Id $helperId -ErrorAction SilentlyContinue)) {
-              $helper = Start-Process -FilePath $shell -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $aiLog -RedirectStandardError $aiError -PassThru
-              Set-Content -LiteralPath $pidFile -Value $helper.Id -Encoding ascii
-            }
-          } finally { $guard.Dispose() }
-        } catch [IO.IOException] {}
-        Write-Host "[AI] Ollama setup is running in the background. Logs: $CacheDirectory"
-      }
-    } catch { Write-Warning "AI setup could not start: $($_.Exception.Message)" }
+      Initialize-Ollama
+    } catch {
+      Write-Warning "Continuing with AI unavailable. $($_.Exception.Message)"
+    }
   }
 
   if ($alreadyRunning) {
     Write-Host "[Run] Green Hospital is already ready at $AppUrl."
     if (-not $NoBrowser) { Start-Process $AppUrl }
     exit 0
+  }
+
+  if (-not $SkipBuild) {
+    Write-Host '[Build] Compiling the API and website.'
+    & $pnpm run build
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed. Check the compiler output above.' }
   }
 
   $browserJob = $null

@@ -6,7 +6,9 @@ Hospital appointment, scheduling, payment, and patient support system. Built wit
 
 Double-click `run-project.bat`. It reuses installed tools and cached packages, downloads anything missing when online, then builds the app and opens [localhost:8000](http://localhost:8000). Press **Ctrl+C** to stop it.
 
-Offline, it builds with installed or cached dependencies. Run it online once if required downloads are missing. Ollama is prepared in the background, and the app runs while AI setup finishes.
+Before building, the launcher starts Ollama and prepares Qwen3 1.7B. It downloads Ollama or the model only when missing. If AI setup fails, the website still starts.
+
+Offline startup uses installed or cached dependencies. Run it online once if required project packages are missing.
 
 The repository includes the settings for SSLCommerz sandbox checkout and the seed data for a fresh SQLite database. Online checkout needs internet access. Reception payments can be recorded offline.
 
