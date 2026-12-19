@@ -50,7 +50,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
   const { id: routeEditId } = useParams<{ id?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const roleFilter = searchParams.get('role') || 'doctor';
+  const roleFilter = searchParams.get('role') || (user?.role === 'doctor' ? 'doctor' : 'all');
   const q = searchParams.get('q') || '';
   const sort = searchParams.get('sort') || 'name';
 

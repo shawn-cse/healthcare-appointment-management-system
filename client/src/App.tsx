@@ -66,6 +66,7 @@ export default function App() {
   const location = useLocation();
   const Layout = user ? AppLayout : PublicLayout;
   const cleanUrl = canonicalPageUrl(location);
+  const adminScheduleRedirect = user?.role === 'admin' ? <Navigate to="/staff" replace /> : null;
   const assistantScope = user ? user.role === 'patient' ? `patient-${user.id}-${user.is_active}` : null : 'visitor';
   useEffect(() => {
     if (!loading) discardOtherConversations(assistantScope);
@@ -133,7 +134,7 @@ export default function App() {
             path="/schedules"
             element={
               <RequireRole roles={['admin', 'receptionist', 'doctor']}>
-                <SchedulePage />
+                {adminScheduleRedirect ?? <SchedulePage />}
               </RequireRole>
             }
           />
@@ -141,7 +142,7 @@ export default function App() {
             path="/schedules/weekly/:doctorPk"
             element={
               <RequireRole roles={['admin', 'doctor']}>
-                <WeeklyFormPage />
+                {adminScheduleRedirect ?? <WeeklyFormPage />}
               </RequireRole>
             }
           />
@@ -149,7 +150,7 @@ export default function App() {
             path="/schedules/weekly/:doctorPk/:id"
             element={
               <RequireRole roles={['admin', 'doctor']}>
-                <WeeklyFormPage />
+                {adminScheduleRedirect ?? <WeeklyFormPage />}
               </RequireRole>
             }
           />

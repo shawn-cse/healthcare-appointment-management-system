@@ -86,8 +86,9 @@ export default function DoctorRulesPage() {
     <div className="page-heading">
       <div><h1>Fees &amp; Booking Rules</h1><p>{saved.full_doctor_title}</p></div>
       <div className="heading-actions">
-        <Link className="button button-outline" to={`/schedules?doctor=${saved.id}`}>Schedule</Link>
-        {meta.is_admin && <Link className="button button-outline" to={`/staff/${saved.user_id}`}>Staff profile</Link>}
+        {meta.is_admin
+          ? <Link className="button button-outline" to={`/staff/${saved.user_id}`}>Staff profile</Link>
+          : <Link className="button button-outline" to={`/schedules?doctor=${saved.id}`}>Schedule</Link>}
       </div>
     </div>
 

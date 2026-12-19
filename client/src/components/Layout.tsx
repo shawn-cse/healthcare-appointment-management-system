@@ -104,7 +104,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     groups.push(
       { items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }] },
       { label: 'Hospital', items: [directory,
-        { to: '/schedules', label: 'Consultation Schedules', icon: 'ic-clock' },
         { to: '/patients', label: 'Patients', icon: 'ic-user' },
         { to: '/departments', label: 'Departments', icon: 'ic-building' },
         { to: '/rooms', label: 'Rooms', icon: 'ic-building' },
