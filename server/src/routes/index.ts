@@ -5,6 +5,7 @@ import { checkDatabaseHealth } from '../config/db.js';
 import { authenticate, requireRoles } from '../middleware/auth.js';
 import { asyncHandler } from '../middleware/error.js';
 import authRoutes from './auth.js';
+import assistantRoutes from './assistant.js';
 import catalogRoutes from './catalog.js';
 import appointmentRoutes from './appointments.js';
 import complaintRoutes from './complaints.js';
@@ -42,6 +43,7 @@ router.get(
 router.post('/payments/callback/:result', asyncHandler(appts.paymentCallback));
 
 router.use('/auth', authRoutes);
+router.use('/assistant', assistantRoutes);
 router.use('/catalog', catalogRoutes);
 router.use('/appointments', appointmentRoutes);
 router.use('/complaints', complaintRoutes);

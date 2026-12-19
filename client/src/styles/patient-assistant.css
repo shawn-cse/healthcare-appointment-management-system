@@ -1,0 +1,200 @@
+.patient-assistant {
+  --assistant-ink: #12382d;
+  --assistant-green: #0b654a;
+  --assistant-border: #cfe4db;
+  position: fixed;
+  z-index: 1200;
+  right: max(1.25rem, env(safe-area-inset-right));
+  bottom: max(1.2rem, env(safe-area-inset-bottom));
+  color: var(--assistant-ink);
+}
+
+.assistant-launch, .assistant-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  min-height: 2.65rem;
+  padding: .6rem 1rem;
+  border: 1px solid transparent;
+  border-radius: .8rem;
+  background: var(--assistant-green);
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assistant-launch {
+  min-height: 3rem;
+  border-radius: 100px;
+  box-shadow: 0 6px 24px #103f3540;
+}
+
+.assistant-launch svg, .assistant-primary svg, .assistant-icon svg { width: 1.15rem; height: 1.15rem; }
+.assistant-primary:disabled { opacity: .52; cursor: default; }
+.patient-assistant button:focus-visible, .patient-assistant a:focus-visible,
+.patient-assistant input:focus-visible, .patient-assistant select:focus-visible, .patient-assistant textarea:focus-visible,
+.assistant-transcript:focus-visible { outline: 2px solid #278d73; outline-offset: 2px; }
+
+.assistant-panel {
+  position: absolute;
+  right: 0;
+  bottom: 3.65rem;
+  display: flex;
+  flex-direction: column;
+  width: min(26rem, calc(100vw - 2.5rem));
+  height: min(36rem, calc(100dvh - 6.4rem));
+  border: 1px solid var(--assistant-border);
+  border-radius: 1.15rem;
+  background: white;
+  box-shadow: 0 18px 54px #16372b36;
+  overflow: hidden;
+}
+
+.assistant-panel[hidden] { display: none; }
+.assistant-header {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .85rem;
+  background: #103d31;
+  color: white;
+}
+
+.assistant-header h2 { margin: 0; color: inherit; font-size: 1rem; line-height: 1.35; }
+.assistant-header p { margin: .15rem 0 0; color: #c8eadc; font-size: .74rem; }
+.assistant-header > div { flex: 1; min-width: 0; }
+.assistant-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.15rem;
+  height: 2.15rem;
+  border-radius: .7rem;
+  background: #d4f1e4;
+  color: #103d31;
+}
+
+.assistant-avatar svg { width: 1.15rem; height: 1.15rem; }
+.assistant-icon, .assistant-language {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: .25rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.assistant-language { padding-inline: .45rem; border-color: #78a797; font-size: .76rem; }
+.assistant-header .assistant-icon:hover, .assistant-language:hover { background: #ffffff22; }
+.assistant-transcript {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: .7rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #f5faf7;
+  padding: .85rem;
+}
+
+.assistant-turn { display: grid; justify-items: start; gap: .45rem; }
+.assistant-turn-user { justify-items: end; }
+.assistant-bubble {
+  width: fit-content;
+  max-width: 94%;
+  padding: .65rem .75rem;
+  border-radius: .85rem;
+  line-height: 1.5;
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.assistant-bubble-ai { border: 1px solid var(--assistant-border); background: white; border-bottom-left-radius: .25rem; }
+.assistant-bubble-user { background: var(--assistant-green); color: white; border-bottom-right-radius: .25rem; }
+.assistant-examples, .assistant-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.assistant-examples button, .assistant-links a, .assistant-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 2rem;
+  padding: .25rem .5rem;
+  border: 1px solid var(--assistant-border);
+  border-radius: .55rem;
+  background: #e9f5ee;
+  color: #125741;
+  font-size: .77rem;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+
+.assistant-examples button:hover, .assistant-links a:hover, .assistant-links button:hover { background: #d6eee1; }
+.assistant-links svg { width: .85rem; height: .85rem; }
+.assistant-card {
+  width: 100%;
+  border: 1px solid var(--assistant-border);
+  border-radius: .7rem;
+  background: white;
+  padding: .65rem .75rem;
+  overflow-wrap: anywhere;
+}
+
+.assistant-card strong { display: block; margin-bottom: .2rem; font-size: .87rem; }
+.assistant-card p, .assistant-booking p { margin: 0; color: #38594c; font-size: .8rem; line-height: 1.45; }
+.assistant-card .assistant-links { margin-top: .45rem; }
+.assistant-error { padding: .55rem .65rem; border-radius: .55rem; color: #822e24; background: #fff0ec; font-size: .84rem; }
+.assistant-error a { color: inherit; text-decoration: underline; }
+.assistant-composer {
+  display: flex;
+  gap: .45rem;
+  padding: .7rem;
+  border-top: 1px solid var(--assistant-border);
+}
+
+.assistant-composer input, .assistant-booking select, .assistant-booking textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid #9fbfb2;
+  border-radius: .55rem;
+  padding: .55rem;
+  background: white;
+  color: var(--assistant-ink);
+  font: inherit;
+  font-size: .87rem;
+}
+
+.assistant-composer button { flex: 0 0 2.65rem; padding: 0; border-radius: .55rem; }
+.assistant-booking {
+  max-height: 47%;
+  overflow: auto;
+  border-top: 1px solid var(--assistant-border);
+  padding: .55rem .75rem;
+  background: #f0f8f3;
+}
+
+.assistant-booking-head { display: flex; align-items: center; justify-content: space-between; }
+.assistant-booking-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; margin-bottom: .45rem; }
+.assistant-booking-fields label { min-width: 0; font-size: .78rem; }
+.assistant-booking .assistant-primary { font-size: .82rem; }
+.assistant-change label { display: grid; gap: .15rem; margin-bottom: .4rem; font-size: .78rem; }
+.assistant-change textarea { resize: vertical; }
+.assistant-links button:disabled { opacity: .55; cursor: default; }
+
+@media (max-width: 480px) {
+  .patient-assistant { right: max(.65rem, env(safe-area-inset-right)); bottom: max(.65rem, env(safe-area-inset-bottom)); }
+  .assistant-panel { width: calc(100vw - 1.3rem); height: min(36rem, calc(100dvh - 5rem)); bottom: 3.5rem; }
+  .assistant-composer input, .assistant-booking select { font-size: 1rem; }
+}
+
+@media (max-height: 480px) {
+  .assistant-panel { right: 3.8rem; bottom: 0; height: calc(100dvh - 2rem); width: min(26rem, calc(100vw - 5.5rem)); }
+  .assistant-launch { width: 3rem; padding: 0; }
+  .assistant-launch span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+}

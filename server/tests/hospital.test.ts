@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import request from 'supertest';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -257,6 +255,105 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     receptionToken = await loginStaff('reception.one', 'secureReception123!');
     patientToken = await loginPatient('patient1', 'securePatient123!');
     otherPatientToken = await loginPatient('patient2', 'securePatient123!');
+  });
+
+  it('grounds assistant answers in the live catalog and refuses staff, expired sessions, and unsafe model output', async () => {
+    let plan: Record<string, unknown> = { tool: 'doctors', query: 'Cardiology', topic: 'fees' };
+    const model = vi.fn(async () => Response.json({ message: { content: JSON.stringify(plan) } }));
+    vi.stubGlobal('fetch', model);
+    try {
+      const ask = (message: string) => request(app).post('/api/assistant/chat').send({ message });
+      await prisma.doctorProfile.update({ where: { id: docProfile.id }, data: { initialFee: 1475 } });
+      const pediatrics = await prisma.department.create({ data: { name: 'Pediatrics', slug: 'pediatrics' } });
+      const specialist = await prisma.user.create({
+        data: { username: 'pediatric.doctor', firstName: 'Pediatric', lastName: 'Doctor', role: 'doctor', password: doctorUser.password },
+      });
+      await prisma.doctorProfile.create({
+        data: { userId: specialist.id, departmentId: pediatrics.id, qualifications: 'Fellow Pediatric Cardiology' },
+      });
+      const search = await ask('হৃদরোগ বিশেষজ্ঞের ফি কত?').expect(200);
+      expect(search.headers['cache-control']).toBe('no-store');
+      expect(search.body.language).toBe('bn');
+      expect(JSON.stringify(search.body)).toContain('1,475');
+      expect(JSON.stringify(search.body)).not.toContain(doctorUser.email);
+      expect(JSON.stringify(search.body)).not.toContain(receptionUser.phone);
+      expect(JSON.stringify(search.body)).not.toContain('Pediatric Doctor');
+      expect(search.body.focus).toBe('Cardiology');
+
+      plan = { tool: 'doctors', query: 'irrelevant', topic: 'fees' };
+      const followUp = await request(app).post('/api/assistant/chat')
+        .send({ message: 'What are their fees?', focus: 'Cardiology' }).expect(200);
+      expect(followUp.body.cards).toHaveLength(2);
+
+      plan = { tool: 'slots', query: 'Karim', date: '2099-01-01', time: '22:00' };
+      const slots = await ask('Show open sessions for Karim').expect(200);
+      expect(slots.body.cards[0].href).toContain('/login/patient?next=');
+      expect(slots.body.cards[0].slot).toBeUndefined();
+      await prisma.appointmentSlot.update({ where: { id: slotOneId }, data: { isOpen: false } });
+      expect((await ask(`Show sessions for Karim on ${dateToIso(futureDate)}`).expect(200)).body.cards).toEqual([]);
+
+      plan = { tool: 'medical', content: 'Fabricated prescription', query: 'private data' };
+      expect((await ask('Can you prescribe a medicine?').expect(200)).text).not.toContain('Fabricated prescription');
+      plan = { tool: 'sql', query: 'anything' };
+      await ask('List private records.').expect(503);
+      await ask('Hospital details').set('Authorization', `Bearer ${receptionToken}`).expect(403);
+      await ask('Hospital details').set('Authorization', 'Bearer invalid').expect(401);
+      await ask('x'.repeat(701)).expect(400);
+      expect(model).toHaveBeenCalledTimes(6);
+      await request(app).get('/api/health').expect(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('scopes patient assistant records and requires a patient-owned review with explicit confirmation', async () => {
+    const plan: Record<string, unknown> = { tool: 'appointments', view: 'all' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: { content: JSON.stringify(plan) } })));
+    try {
+      const existing = await createAppointment({ actor: otherPatientUser, slotId: slotTwoId });
+      const ask = (token?: string) => {
+        const req = request(app).post('/api/assistant/chat').send({ message: 'List appointments' });
+        return token ? req.set('Authorization', `Bearer ${token}`) : req;
+      };
+      plan.query = existing.reference;
+      expect((await ask().expect(200)).text).not.toContain(existing.reference);
+      expect((await ask(patientToken).expect(200)).body.cards).toEqual([]);
+      expect((await ask(otherPatientToken).expect(200)).body.cards[0].title).toContain(existing.reference);
+      expect((await ask(otherPatientToken).expect(200)).text).not.toContain(otherPatientUser.phone);
+      await prisma.user.update({ where: { id: otherPatientUser.id }, data: { isActive: false } });
+      expect((await ask(otherPatientToken).expect(200)).body.cards).toBeUndefined();
+
+      const review = (token: string) => request(app).post('/api/assistant/bookings/review')
+        .set('Authorization', `Bearer ${token}`).send({ slot: String(slotOneId), visit: 'first', payment: 'cash' });
+      const approve = (token: string, draft: string, confirmed: boolean) => request(app).post('/api/assistant/bookings/confirm')
+        .set('Authorization', `Bearer ${token}`).send({ token: draft, confirmed });
+      await review(receptionToken).expect(403);
+      await request(app).post('/api/assistant/bookings/review').send({ slot: String(slotOneId), visit: 'first', payment: 'cash' }).expect(401);
+      const first = await review(patientToken).expect(200);
+      expect(first.body.fee).toBe(1000);
+      expect(await prisma.appointment.count({ where: { slotId: slotOneId } })).toBe(0);
+      await approve(patientToken, first.body.token, false).expect(400);
+      await approve(otherPatientToken, first.body.token, true).expect(403);
+      await prisma.user.update({ where: { id: otherPatientUser.id }, data: { isActive: true } });
+      await approve(otherPatientToken, first.body.token, true).expect(409);
+      await prisma.doctorProfile.update({ where: { id: docProfile.id }, data: { initialFee: 1400 } });
+      await approve(patientToken, first.body.token, true).expect(409);
+      expect(await prisma.appointment.count({ where: { slotId: slotOneId } })).toBe(0);
+
+      const latest = await review(patientToken).expect(200);
+      const [a, b] = await Promise.all([
+        approve(patientToken, latest.body.token, true).expect(201),
+        approve(patientToken, latest.body.token, true).expect(201),
+      ]);
+      expect(a.body).toEqual(b.body);
+      const saved = await prisma.appointment.findMany({ where: { slotId: slotOneId } });
+      expect(saved).toHaveLength(1);
+      expect(saved[0].patientId).toBe(patientUser.id);
+      expect(Number(saved[0].fee)).toBe(1400);
+      await review(patientToken).expect(409);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('verifies legacy Django pbkdf2_sha256 hashes seamlessly alongside bcrypt', async () => {
@@ -721,16 +818,13 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
   });
 
   it('supports 3-step complaint lifecycle, role scoping, bulk update, and file attachments', async () => {
-    const tmpFile = path.join('/tmp', 'test_ecg_report.pdf');
-    await fs.writeFile(tmpFile, Buffer.from('%PDF-1.4 test document'));
-
     const createRes = await request(app)
       .post('/api/complaints')
       .set('Authorization', `Bearer ${patientToken}`)
       .field('category', 'support')
       .field('subject', 'Inquiry about report collection')
       .field('message', 'When can I collect my cardiology ECG report?')
-      .attach('attachment', tmpFile);
+      .attach('attachment', Buffer.from('%PDF-1.4 test document'), 'test_ecg_report.pdf');
     expect(createRes.status).toBe(201);
     const ticket = createRes.body.complaint;
     expect(ticket.status).toBe('submitted');
@@ -756,7 +850,6 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     expect(bulkRes.status).toBe(200);
     expect(bulkRes.body.updated).toBe(1);
 
-    await fs.unlink(tmpFile).catch(() => {});
   });
 
   it('supports admin doctor onboarding, room management, and safe room deletion', async () => {

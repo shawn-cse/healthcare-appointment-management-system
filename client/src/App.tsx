@@ -38,6 +38,9 @@ const RoomsPage = lazy(() => import('./pages/RoomsPage.tsx'));
 const SchedulePage = lazy(() => import('./pages/SchedulePage.tsx'));
 const StaffBookPage = lazy(() => import('./pages/StaffBookPage.tsx'));
 const StaffListPage = lazy(() => import('./pages/StaffListPage.tsx'));
+const PatientAssistant = lazy(() => import('./components/PatientAssistant.tsx'));
+
+const publicAssistantPath = /^(?:\/|\/(?:doctors(?:\/[^/]+(?:\/booking)?)?|specialties|hospital-info|about|policy|contact|login(?:\/patient)?|register)\/?)$/;
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -58,7 +61,7 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: React.R
 }
 
 export default function App() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const location = useLocation();
   const Layout = user ? AppLayout : PublicLayout;
   const cleanUrl = canonicalPageUrl(location);
@@ -283,6 +286,11 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>}
+      {!loading && (user?.role === 'patient' || (!user && publicAssistantPath.test(location.pathname))) && (
+        <Suspense fallback={null}>
+          <PatientAssistant key={user ? `patient-${user.id}-${user.is_active}` : 'visitor'} signedIn={Boolean(user?.is_active)} />
+        </Suspense>
+      )}
     </Layout>
   );
 }

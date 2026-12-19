@@ -295,6 +295,7 @@ export interface CreateAppointmentInput {
   notes?: string;
   collectCash?: boolean;
   cashNote?: string;
+  reviewedTerms?: { fee: number; doctorId: bigint; date: string; start: string; end: string; paymentPolicy: string; paymentDeadlineHours: number };
 }
 
 export async function createAppointment(input: CreateAppointmentInput) {
@@ -396,6 +397,14 @@ export async function createAppointment(input: CreateAppointmentInput) {
       { patient: patientObj, phone, appointmentDate: slot.date },
       tx
     );
+    const reviewed = input.reviewedTerms;
+    if (reviewed && (
+      reviewed.fee !== fee || reviewed.doctorId !== slot.doctorId || reviewed.date !== dateToIso(slot.date) ||
+      reviewed.start !== timeToHm(slot.startTime) || reviewed.end !== timeToHm(slot.endTime) ||
+      reviewed.paymentPolicy !== slot.doctor.paymentPolicy || reviewed.paymentDeadlineHours !== slot.doctor.paymentDeadlineHours
+    )) {
+      throw new HttpError(409, 'The appointment details have changed. Review the updated booking before confirming.');
+    }
     const hospitalCut = calcHospitalCut(slot.doctor, fee);
     const doctorCut = round2(fee - hospitalCut);
 

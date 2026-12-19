@@ -1,0 +1,124 @@
+.reception-dashboard { display: grid; gap: 1.1rem; }
+.reception-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+  border-radius: 1.1rem;
+  background: linear-gradient(112deg, #123e32, #1c5a43);
+  color: #f7fff9;
+}
+
+.reception-hero h1 { margin: .28rem 0; color: inherit; font-size: clamp(1.55rem, 3vw, 2.35rem); line-height: 1.15; }
+.reception-hero p { display: flex; align-items: center; gap: .5rem; margin: 0; color: #deefe5; font-size: .86rem; }
+.reception-hero span { color: #deefe5; }
+.reception-hero .reception-create { background: #edfff4; color: #164d37; border: 1px solid #edfff4; }
+.reception-hero .reception-create:hover { background: #d7f4e3; }
+.reception-warning { margin: 0; padding: .7rem 1rem; border-radius: .6rem; background: #fff2d8; color: #643e18; }
+.reception-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; }
+.reception-metric.metric-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .65rem;
+  min-width: 0;
+  min-height: 5.4rem;
+  padding: .8rem;
+}
+
+.reception-metric > div { flex: 1; min-width: 0; }
+.reception-metric strong { display: block; margin: 0 0 .17rem; font-size: clamp(1.26rem, 2.3vw, 1.8rem); line-height: 1.12; }
+.reception-metric > div > span { display: block; font-size: .79rem; color: #486354; }
+.reception-metric-arrow, .reception-row-arrow { color: #3e715e; width: .95rem; height: .95rem; }
+.reception-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(17rem, 1fr); gap: 1rem; align-items: start; }
+.reception-main, .reception-side { display: grid; gap: 1rem; min-width: 0; }
+.reception-panel { min-width: 0; overflow: hidden; }
+.reception-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: 1rem;
+}
+
+.reception-section-head h2 { margin: 0; font-size: 1.04rem; color: #18392c; }
+.reception-section-head p { margin: .2rem 0 0; color: #4d6858; font-size: .8rem; }
+.reception-section-head .text-link { font-size: .79rem; gap: .25rem; }
+.reception-queue, .reception-list { margin: 0; padding: 0; list-style: none; }
+.reception-queue-row {
+  display: grid;
+  grid-template-columns: minmax(4.3rem, .65fr) minmax(0, 1.34fr) minmax(0, 1.2fr) minmax(6.7rem, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  padding: .75rem 1rem;
+  border-top: 1px solid #e4eee8;
+  color: #193d2e;
+  font-size: .85rem;
+}
+
+.reception-queue-row:hover, .reception-list a:hover { background: #f1f8f3; }
+.reception-queue-row:focus-visible, .reception-list a:focus-visible { outline: 2px solid #197457; outline-offset: -2px; }
+.reception-time { color: #28644e; white-space: nowrap; font-size: .79rem; font-weight: 700; }
+.reception-person, .reception-doctor { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.reception-person small, .reception-doctor small, .reception-list time { color: #4c6557; font-size: .73rem; }
+.reception-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.reception-tags .status { max-width: 100%; white-space: normal; }
+.reception-empty { display: grid; justify-items: center; gap: .65rem; border-top: 1px solid #e4eee8; padding: 2rem 1rem; text-align: center; }
+.reception-empty > .icon { width: 2rem; height: 2rem; color: #418069; }
+.reception-empty .text-link { font-size: .8rem; }
+.reception-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+  padding: .65rem 1rem;
+  border-top: 1px solid #e4eee8;
+  color: #244839;
+  font-size: .82rem;
+}
+
+.reception-list a > span { min-width: 0; overflow-wrap: anywhere; }
+.reception-list time { flex: 0 0 auto; }
+.reception-tasks a > span, .reception-assigned .reception-person { flex: 1; }
+.reception-tasks b { min-width: 1.55rem; padding: .12rem .3rem; border-radius: .4rem; background: #e9f4ed; text-align: center; }
+.reception-note { border-top: 1px solid #e4eee8; margin: 0; padding: .8rem 1rem; font-size: .84rem; color: #4c6557; }
+.reception-show-doctors {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #e4eee8;
+  padding: .7rem;
+  background: #f5faf7;
+  color: #18553e;
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.reception-show-doctors:hover { background: #e9f5ee; }
+
+@media (max-width: 1200px) {
+  .reception-grid { grid-template-columns: minmax(0, 1.75fr) minmax(15rem, 1fr); }
+  .reception-metric-arrow { display: none; }
+}
+
+@media (max-width: 1020px) {
+  .reception-grid { grid-template-columns: minmax(0, 1fr); }
+  .reception-side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media (max-width: 640px) {
+  .reception-dashboard { gap: .8rem; }
+  .reception-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .reception-metric.metric-card { min-height: 4.65rem; padding: .5rem; }
+  .reception-metric .metric-icon { width: 1.9rem; height: 1.9rem; }
+  .reception-side { grid-template-columns: minmax(0, 1fr); }
+  .reception-queue-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "patient time" "doctor time" "status arrow"; gap: .35rem .6rem; }
+  .reception-queue-row .reception-person { grid-area: patient; }
+  .reception-queue-row .reception-doctor { grid-area: doctor; }
+  .reception-time { grid-area: time; align-self: start; }
+  .reception-tags { grid-area: status; }
+  .reception-row-arrow { grid-area: arrow; justify-self: end; }
+  .reception-list time { max-width: 8rem; text-align: end; }
+}

@@ -6,6 +6,7 @@ import { LoadingScreen, StatusPill, formatLongDate, formatDateTime } from '../co
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Appointment, Doctor } from '../types/index.ts';
+import '../styles/reception-dashboard.css';
 
 interface DashboardResponse {
   role: string;
@@ -18,12 +19,6 @@ interface DashboardResponse {
   unpaid_appointments?: Appointment[];
   assigned_doctors?: Doctor[];
   notifications: Array<{ id: string; date: string; label: string; link: string }>;
-}
-
-function Updates({ items }: { items: DashboardResponse['notifications'] }) {
-  return <section className="panel padded-panel dashboard-updates"><h2>Notifications</h2>
-    {items.length ? <ul>{items.map((item) => <li key={item.id}><Link to={item.link}>{item.label}</Link><time dateTime={item.date}>{formatDateTime(item.date)}</time></li>)}</ul> : <p>No notifications yet.</p>}
-  </section>;
 }
 
 function TodayQueue({ date, todayAppointments }: { date: string; todayAppointments: Appointment[] }) {
@@ -94,6 +89,7 @@ export default function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState(false);
+  const [showAssignedDoctors, setShowAssignedDoctors] = useState(false);
 
   useEffect(() => {
     if (searchParams.get('payment_error') === '1') {
@@ -109,20 +105,27 @@ export default function DashboardPage() {
     const load = () => {
       api
         .get<DashboardResponse>('/dashboard')
-        .then((res) => { if (active) setData(res.data); })
+        .then((res) => {
+          if (active) {
+            setData(res.data);
+            setError(false);
+          }
+        })
         .catch(() => { if (active) setError(true); });
     };
     load();
     const timer = window.setInterval(load, 30_000);
     window.addEventListener('focus', load);
+    window.addEventListener('gh:appointment-booked', load);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', load);
+      window.removeEventListener('gh:appointment-booked', load);
     };
   }, []);
 
-  if (error) return <><p role="alert">The dashboard could not load. Refresh the page to try again.</p></>;
+  if (error && !data) return <p role="alert">The dashboard could not load. Refresh the page to try again.</p>;
 
   if (!user || !data) {
     return (
@@ -492,135 +495,131 @@ export default function DashboardPage() {
   }
 
   return (
-    <>
-      <div className="page-heading">
+    <div className="reception-dashboard">
+      <header className="reception-hero">
         <div>
-          <p className="eyebrow">RECEPTION WORKSPACE</p>
-          <h1>Good to see you, {fullName}.</h1>
-          <p>Here&apos;s the latest activity across your assigned doctors.</p>
+          <p><Icon id="ic-calendar" /> {formatLongDate(data.today)}</p>
+          <h1>Reception dashboard</h1>
+          <span>{fullName}</span>
         </div>
-        <Link to="/reception/book" className="button button-primary">
-          <Icon id="ic-plus" /> New appointment
-        </Link>
+        <Link to="/reception/book" className="button reception-create"><Icon id="ic-plus" /> New appointment</Link>
+      </header>
+
+      {error && <p role="status" className="reception-warning">The latest refresh failed. Showing the last loaded dashboard.</p>}
+
+      <div className="reception-metrics">
+        {([
+          ['today', 'Scheduled today', 'ic-users', 'green', '/appointments?date_preset=today'],
+          ['upcoming', 'Upcoming bookings', 'ic-calendar', 'blue', '/appointments?date_preset=upcoming'],
+          ['unpaid', 'Unpaid bookings', 'ic-wallet', 'amber', '/appointments?payment=unpaid'],
+          ['spaces', 'Open places today', 'ic-clock', 'violet', '/schedules'],
+        ] as const).map(([key, label, icon, tone, href]) => (
+          <Link key={key} to={href} className="metric-card reception-metric">
+            <span className={`metric-icon ${tone}`}><Icon id={icon} /></span>
+            <div><strong>{(data.counts[key] ?? 0).toLocaleString('en-BD')}</strong><span>{label}</span></div>
+            <Icon id="ic-arrow" className="icon reception-metric-arrow" />
+          </Link>
+        ))}
       </div>
 
-      <Updates items={data.notifications} />
-      {!!data.assigned_doctors?.length && <section className="panel padded-panel dashboard-updates">
-        <h2>Assigned doctors</h2>
-        <ul>{data.assigned_doctors.map((doc) => <li key={doc.id}><strong>{doc.full_doctor_title}</strong> {doc.department?.name || 'Department pending'} {doc.active_room} {doc.assigned_receptionist_name} {doc.assigned_days_text}</li>)}</ul>
-      </section>}
-      <div className="metric-grid">
-        {[['completed', 'Completed appointments'], ['cancelled', 'Cancelled appointments'], ['complaints', 'Pending complaints'], ['support', 'Support requests'],
-          ...(user.role !== 'receptionist' ? [['doctor_earnings', 'Doctor earnings']] : []),
-        ].map(([key, title]) => <div className="metric-card" key={key}><span>{title}</span><strong>{key === 'doctor_earnings' || key === 'hospital_revenue' ? `BDT ${(data.counts[key] || 0).toFixed(2)}` : data.counts[key] || 0}</strong></div>)}
-      </div>
-      <div className="metric-grid">
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Today&apos;s patients</span>
-            <span className="metric-icon green">
-              <Icon id="ic-users" />
-            </span>
-          </div>
-          <strong>{data.counts.today ?? 0}</strong>
-          <small>Today&apos;s scheduled visits</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Upcoming bookings</span>
-            <span className="metric-icon blue">
-              <Icon id="ic-calendar" />
-            </span>
-          </div>
-          <strong>{data.counts.upcoming ?? 0}</strong>
-          <small>Current active reservations</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Unpaid bookings</span>
-            <span className="metric-icon amber">
-              <Icon id="ic-wallet" />
-            </span>
-          </div>
-          <strong>{data.counts.unpaid ?? 0}</strong>
-          <small>Require collection</small>
-        </div>
-        <div className="metric-card">
-          <div className="metric-top">
-            <span>Available today</span>
-            <span className="metric-icon violet">
-              <Icon id="ic-clock" />
-            </span>
-          </div>
-          <strong>{data.counts.spaces ?? 0}</strong>
-          <small>Open appointment places</small>
-        </div>
-      </div>
-
-      <div className="content-columns">
-        <TodayQueue date={data.today} todayAppointments={todayAppointments} />
-
-        <div className="side-stack">
-          <div className="panel padded-panel quick-actions">
-            <h2>Quick actions</h2>
-            <p>Go directly to the tasks you use most.</p>
-            <Link to="/reception/book">
-              <span className="quick-icon">
-                <Icon id="ic-plus" />
-              </span>
-              <span>
-                <b>Book for a patient</b>
-                <small>Desk or telephone bookings</small>
-              </span>
-              <Icon id="ic-arrow" />
-            </Link>
-            <Link to="/schedules">
-              <span className="quick-icon">
-                <Icon id="ic-calendar" />
-              </span>
-              <span>
-                <b>View schedules</b>
-                <small>Open slots and availability</small>
-              </span>
-              <Icon id="ic-arrow" />
-            </Link>
-            {user.role === 'receptionist' ? (
-              <Link to="/finance/refunds">
-                <span className="quick-icon">
-                  <Icon id="ic-wallet" />
-                </span>
-                <span>
-                  <b>Refund approvals</b>
-                  <small>{data.counts.refunds ?? 0} waiting for review</small>
-                </span>
-                <Icon id="ic-arrow" />
-              </Link>
+      <div className="reception-grid">
+        <div className="reception-main">
+          <section className="panel reception-panel" aria-labelledby="reception-queue">
+            <div className="reception-section-head">
+              <div>
+                <h2 id="reception-queue">Today’s appointment queue</h2>
+                <p>{todayAppointments.length < data.counts.today ? `Showing ${todayAppointments.length} of ${data.counts.today} appointments` : `${data.counts.today ?? 0} scheduled appointments`}</p>
+              </div>
+              <Link to="/appointments?date_preset=today" className="text-link">Full queue <Icon id="ic-arrow" /></Link>
+            </div>
+            {todayAppointments.length ? (
+              <ol className="reception-queue">
+                {todayAppointments.map((appointment) => (
+                  <li key={appointment.id}>
+                    <Link className="reception-queue-row" to={`/appointments/${appointment.id}`} aria-label={`Open appointment for ${appointment.patient_name}, ${appointment.reference}`}>
+                      <time className="reception-time">{appointment.slot.start_time_12h}</time>
+                      <span className="reception-person"><strong>{appointment.patient_name}</strong><small>{appointment.reference}{appointment.serial_number ? ` · Queue #${appointment.serial_number}` : ''}</small></span>
+                      <span className="reception-doctor"><strong>{appointment.doctor.full_doctor_title || appointment.doctor.name}</strong><small>{appointment.doctor.department?.name}</small></span>
+                      <span className="reception-tags">
+                        <StatusPill status={appointment.status} label={appointment.status_display} />
+                        <StatusPill status={appointment.payment_status} label={appointment.payment_status_display} />
+                      </span>
+                      <Icon id="ic-arrow" className="icon reception-row-arrow" />
+                    </Link>
+                  </li>
+                ))}
+              </ol>
             ) : (
-              <Link to="/reports">
-                <span className="quick-icon">
-                  <Icon id="ic-chart" />
-                </span>
-                <span>
-                  <b>Consultation reports</b>
-                  <small>Your activity and collections</small>
-                </span>
-                <Icon id="ic-arrow" />
-              </Link>
+              <div className="reception-empty">
+                <Icon id="ic-calendar" />
+                <strong>No consultations scheduled for today</strong>
+                <Link to="/schedules" className="text-link">View schedules <Icon id="ic-arrow" /></Link>
+              </div>
             )}
-          </div>
+          </section>
 
-          <div className="mini-panel">
-            <div>
-              <span>Open refund requests</span>
-              <strong>{data.counts.refunds ?? 0}</strong>
-            </div>
-            <div>
-              <span>Awaiting confirmation</span>
-              <strong>{data.counts.pending ?? 0}</strong>
-            </div>
-          </div>
+          <section className="panel reception-panel" aria-labelledby="reception-activity">
+            <div className="reception-section-head"><h2 id="reception-activity">Recent activity</h2></div>
+            {data.notifications.length ? <ul className="reception-list">
+              {data.notifications.slice(0, 6).map((item) => (
+                <li key={item.id}><Link to={item.link}><span>{item.label}</span><time dateTime={item.date}>{formatDateTime(item.date)}</time></Link></li>
+              ))}
+            </ul> : <p className="reception-note">No recent activity.</p>}
+          </section>
         </div>
+
+        <aside className="reception-side" aria-label="Front desk and clinic assignments">
+          <section className="panel reception-panel">
+            <div className="reception-section-head"><h2>Front desk tasks</h2></div>
+            <ul className="reception-list reception-tasks">
+              {([
+                ['Awaiting payment confirmation', 'pending', '/appointments?status=pending', 'ic-clock'],
+                ['Approved refunds to process', 'refunds', '/finance/refunds?status=approved', 'ic-wallet'],
+                ['Open patient complaints', 'complaints', '/complaints', 'ic-chat'],
+                ['Open staff support requests', 'support', '/complaints', 'ic-help'],
+              ] as const).map(([label, key, href, icon]) => (
+                <li key={key}><Link to={href}><Icon id={icon} /><span>{label}</span><b>{data.counts[key] ?? 0}</b></Link></li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="panel reception-panel">
+            <div className="reception-section-head">
+              <h2>Assigned doctors</h2>
+              <Link to="/schedules" className="text-link">Schedules <Icon id="ic-arrow" /></Link>
+            </div>
+            {data.assigned_doctors?.length ? <>
+              <ul id="reception-assigned-doctors" className="reception-list reception-assigned">
+              {(showAssignedDoctors ? data.assigned_doctors : data.assigned_doctors.slice(0, 4)).map((doctor) => (
+                <li key={doctor.id}>
+                  <Link to={`/schedules?doctor=${doctor.id}`}>
+                    <span className="metric-icon green"><Icon id="ic-stethoscope" /></span>
+                    <span className="reception-person">
+                      <strong>{doctor.full_doctor_title || doctor.name}</strong>
+                      <small>{[doctor.department?.name, doctor.active_room].filter(Boolean).join(' · ')}</small>
+                      <small>{doctor.assigned_days_text}</small>
+                    </span>
+                    <Icon id="ic-arrow" />
+                  </Link>
+                </li>
+              ))}
+              </ul>
+              {data.assigned_doctors.length > 4 && <button className="reception-show-doctors" type="button"
+                aria-expanded={showAssignedDoctors} aria-controls="reception-assigned-doctors" onClick={() => setShowAssignedDoctors((expanded) => !expanded)}>
+                {showAssignedDoctors ? 'Show fewer doctors' : `Show all ${data.assigned_doctors.length} assigned doctors`}
+              </button>}
+            </> : <p className="reception-note">No doctors assigned to your account.</p>}
+          </section>
+
+          <section className="panel reception-panel">
+            <div className="reception-section-head"><h2>Appointment history</h2></div>
+            <ul className="reception-list reception-tasks">
+              <li><Link to="/appointments?status=completed"><Icon id="ic-check" /><span>Completed</span><b>{data.counts.completed ?? 0}</b></Link></li>
+              <li><Link to="/appointments?status=cancelled"><Icon id="ic-x" /><span>Cancelled</span><b>{data.counts.cancelled ?? 0}</b></Link></li>
+            </ul>
+          </section>
+        </aside>
       </div>
-    </>
+    </div>
   );
 }

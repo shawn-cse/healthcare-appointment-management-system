@@ -12,12 +12,14 @@ if %ERRORLEVEL%==0 (
 
 set "EXIT_CODE=%ERRORLEVEL%"
 
-rem Ignore normal exit (0) and Ctrl+C termination (-1073741510 / 0xC000013A)
+rem Pause when a setup error would otherwise close the launcher window.
 if not "%EXIT_CODE%"=="0" (
   if not "%EXIT_CODE%"=="-1073741510" (
-    echo.
-    echo [ERROR] Script exited unexpectedly with code %EXIT_CODE%.
-    pause
+    if not "%EXIT_CODE%"=="130" (
+      echo.
+      echo [ERROR] Green Hospital startup failed. See the message above.
+      if "%~1"=="" pause
+    )
   )
 )
 
