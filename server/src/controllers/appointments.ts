@@ -124,7 +124,7 @@ export async function listAppointments(req: Request, res: Response): Promise<voi
     }
   }
 
-  const defaultSort = user.role === 'patient' ? 'oldest' : 'newest';
+  const defaultSort = 'created_desc';
   const sort = String(req.query.sort || defaultSort);
   let orderBy: Prisma.AppointmentOrderByWithRelationInput[];
   switch (sort) {

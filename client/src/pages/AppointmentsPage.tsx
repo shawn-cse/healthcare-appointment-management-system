@@ -42,7 +42,7 @@ export default function AppointmentsPage() {
   const dateFrom = searchParams.get('date_from') || '';
   const dateTo = searchParams.get('date_to') || '';
   const doctor = searchParams.get('doctor') || '';
-  const sort = searchParams.get('sort') || 'date_desc';
+  const sort = searchParams.get('sort') || 'created_desc';
   const page = Number(searchParams.get('page') || 1) || 1;
   const size = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 25));
 
@@ -419,9 +419,10 @@ export default function AppointmentsPage() {
               onChange={(e) => setParam({ sort: e.target.value })}
             >
               {sort.includes('.') && <option value={sort}>Column sort</option>}
-              <option value="date_desc">Latest to oldest</option>
-              <option value="date_asc">Oldest to latest</option>
-              <option value="newest">Recently Booked</option>
+              <option value="created_desc">Latest to oldest</option>
+              <option value="oldest">Oldest to latest</option>
+              <option value="date_desc">Appointment date (latest)</option>
+              <option value="date_asc">Appointment date (earliest)</option>
               <option value="fee_desc">Highest Fee</option>
               <option value="fee_asc">Lowest Fee</option>
             </select>
