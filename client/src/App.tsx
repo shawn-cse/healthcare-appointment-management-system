@@ -312,6 +312,8 @@ export default function App() {
           <Route path="/:role/payments" element={<RoleGuard roles={['patient', 'receptionist', 'admin']} target="payments"><PaymentsPage /></RoleGuard>} />
           <Route path="/:role/refunds" element={<RoleGuard roles={['admin', 'receptionist']} target="refunds"><RefundsPage /></RoleGuard>} />
           <Route path="/:role/staff" element={<RoleGuard roles={['admin', 'doctor', 'receptionist']} target="staff"><StaffListPage /></RoleGuard>} />
+          <Route path="/:role/staff/new" element={<RoleGuard roles={['admin']} target="staff/new"><StaffListPage initialCreate /></RoleGuard>} />
+          <Route path="/:role/staff/:id" element={<RoleGuard roles={['admin']} target="staff"><StaffListPage /></RoleGuard>} />
           <Route path="/:role/patients" element={<RoleGuard roles={['admin']} target="patients"><PatientsPage /></RoleGuard>} />
           <Route path="/:role/departments" element={<RoleGuard roles={['admin']} target="departments"><DepartmentsPage /></RoleGuard>} />
           <Route path="/:role/rooms" element={<RoleGuard roles={['admin']} target="rooms"><RoomsPage /></RoleGuard>} />

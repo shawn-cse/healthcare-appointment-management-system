@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { AppointmentEditor } from '../components/AppointmentEditor.tsx';
 import { Icon } from '../components/Icons.tsx';
-import { ReturnLink } from '../components/Navigation.tsx';
+import { ReturnLink, rolePath } from '../components/Navigation.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatLongDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -64,16 +64,16 @@ export default function AppointmentDetailPage() {
       .then((res) => {
         setData(res.data);
         const ref = res.data.appointment.reference;
-        if (ref && id && /^\d+$/.test(id)) {
+        if (ref && id && /^\d+$/.test(id) && user) {
           const qs = searchParams.toString();
-          navigate(`/appointments/${ref}${qs ? `?${qs}` : ''}`, { replace: true });
+          navigate(`${rolePath(user.role, `appointments/${ref}`)}${qs ? `?${qs}` : ''}`, { replace: true });
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted) showToast(getApiErrorMessage(err, 'Appointment not found.'), 'error');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-  }, [id, showToast]);
+  }, [id, showToast, navigate, searchParams, user]);
 
   useEffect(() => {
     loadDetail();
@@ -89,15 +89,20 @@ export default function AppointmentDetailPage() {
       .catch((err) => showToast(getApiErrorMessage(err, 'Could not load available times.'), 'error'));
   }, [newDate, data?.appointment.doctor.id, showToast]);
 
-  const loadedAppointment = data?.appointment.id;
+  const matchesRoute = Boolean(
+    data && id && (
+      data.appointment.reference.toUpperCase() === id.toUpperCase()
+      || (/^\d+$/.test(id) && data.appointment.id === Number(id))
+    )
+  );
   useLayoutEffect(() => {
-    if (loadedAppointment === Number(id) && transaction && /^\d+$/.test(transaction)) {
+    if (matchesRoute && transaction && /^\d+$/.test(transaction)) {
       document.getElementById(`payment-${transaction}`)?.scrollIntoView({ behavior: 'instant', block: 'center' });
     }
-  }, [id, loadedAppointment, transaction]);
+  }, [matchesRoute, transaction]);
 
-  if (!loading && (!data || data.appointment.id !== Number(id))) return <><p role="alert">Appointment not found.</p></>;
-  if (!data || data.appointment.id !== Number(id)) {
+  if (!loading && !matchesRoute) return <><p role="alert">Appointment not found.</p></>;
+  if (!data || !matchesRoute) {
     return (
       <>
         <LoadingScreen />
