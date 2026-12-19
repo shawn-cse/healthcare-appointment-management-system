@@ -498,6 +498,12 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
       links: [{ href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') }, { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') }, contact],
     };
     case 'smalltalk': {
+      if (plan.reply) {
+        return {
+          text: plan.reply,
+          links: [{ href: '/doctors', label: t('Find a doctor', 'চিকিৎসক খুঁজুন') }, { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') }],
+        };
+      }
       if (plan.topic === 'how_are_you') {
         return {
           text: t(
@@ -539,7 +545,7 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
     case 'thanks': return { text: t('You’re welcome.', 'আপনাকে স্বাগতম।') };
     case 'clarify': return clarifyAnswer(t);
     default: return {
-      text: t(
+      text: plan.reply || t(
         'I don’t have verified hospital data for that specific question yet. I can help you find a doctor (by specialty, name, fee, or symptoms), check open slots, explain hospital policies, or check your appointments and payments.',
         'এই নির্দিষ্ট প্রশ্নের জন্য আমার কাছে যাচাইকৃত হাসপাতালের তথ্য নেই। তবে আমি বিভাগ, নাম, ফি বা উপসর্গ অনুযায়ী চিকিৎসক খুঁজতে, খালি স্লট দেখতে, নীতিমালা জানাতে বা আপনার অ্যাপয়েন্টমেন্ট ও পেমেন্ট দেখাতে সাহায্য করতে পারি।',
       ),

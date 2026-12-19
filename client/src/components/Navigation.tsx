@@ -2,12 +2,17 @@ import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 're
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { UserRole } from '../types/index.ts';
 
+export function rolePath(role: UserRole, path: string): string {
+  const clean = path.replace(/^\/+/, '');
+  return `/${role}/${clean}`;
+}
+
 export function dashboardPath(role: UserRole): string {
-  return `/${role}/dashboard`;
+  return rolePath(role, 'dashboard');
 }
 
 export function profilePath(role: UserRole): string {
-  return `/${role}/profile`;
+  return rolePath(role, 'profile');
 }
 
 const scrollPositions = new Map<string, number>();

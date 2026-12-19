@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Department } from '../types/index.ts';
 import { Icon } from './Icons.tsx';
-import { PageContent, dashboardPath, profilePath } from './Navigation.tsx';
+import { PageContent, dashboardPath, profilePath, rolePath } from './Navigation.tsx';
 
 interface NavItem {
   to: string;
@@ -69,12 +69,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   if (!user) return null;
 
   const dashboard = { to: dashboardPath(user.role), label: 'Dashboard', icon: 'ic-grid' };
-  const appointments = { to: '/appointments', label: 'Appointments', icon: 'ic-calendar' };
-  const payments = { to: '/payments', label: 'Payments', icon: 'ic-wallet' };
-  const refunds = { to: '/finance/refunds', label: 'Refunds', icon: 'ic-wallet' };
-  const complaints = { to: '/service/complaints', label: 'Complaints', icon: 'ic-alert' };
-  const directory = { to: '/staff', label: 'Doctors & Staff', icon: 'ic-users' };
-  const support = { to: '/complaints', label: 'Support', icon: 'ic-help' };
+  const appointments = { to: rolePath(user.role, 'appointments'), label: 'Appointments', icon: 'ic-calendar' };
+  const payments = { to: rolePath(user.role, 'payments'), label: 'Payments', icon: 'ic-wallet' };
+  const refunds = { to: rolePath(user.role, 'refunds'), label: 'Refunds', icon: 'ic-wallet' };
+  const complaints = { to: rolePath(user.role, 'service/complaints'), label: 'Complaints', icon: 'ic-alert' };
+  const directory = { to: rolePath(user.role, 'staff'), label: 'Doctors & Staff', icon: 'ic-users' };
+  const support = { to: rolePath(user.role, 'complaints'), label: 'Support', icon: 'ic-help' };
   const personalComplaints = { ...support, label: 'Complaint & Support' };
   const groups: { label?: string; items: NavItem[] }[] = [];
   if (!user.is_active) {
@@ -89,31 +89,31 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     groups.push({ items: [
       dashboard,
       { ...appointments, label: 'Manage Appointments' },
-      { to: '/schedules', label: 'My Schedule', icon: 'ic-clock' },
+      { to: rolePath(user.role, 'schedules'), label: 'My Schedule', icon: 'ic-clock' },
       ...(user.doctor_profile_id ? [{ to: `/doctors/${user.doctor_profile_id}/rules`, label: 'Fees & Booking Rules', icon: 'ic-settings' }] : []),
     ] }, { label: 'Clinic & Support', items: [
-      { to: '/reports', label: 'My Reports', icon: 'ic-chart' },
+      { to: rolePath(user.role, 'reports'), label: 'My Reports', icon: 'ic-chart' },
       { ...complaints, label: 'Complaints Management' },
-      { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' },
+      { to: rolePath(user.role, 'bulk-sms'), label: 'Bulk SMS', icon: 'ic-chat' },
       { ...directory, label: 'Doctor & Staff List' },
     ] });
   } else if (user.role === 'receptionist') {
-    groups.push({ items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }, payments, refunds] },
-      { label: 'Hospital', items: [directory, { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' }] });
+    groups.push({ items: [dashboard, appointments, { to: rolePath(user.role, 'register-booking'), label: 'Register booking', icon: 'ic-plus' }, payments, refunds] },
+      { label: 'Hospital', items: [directory, { to: rolePath(user.role, 'bulk-sms'), label: 'Bulk SMS', icon: 'ic-chat' }] });
   } else {
     groups.push(
-      { items: [dashboard, appointments, { to: '/reception/book', label: 'Register booking', icon: 'ic-plus' }] },
+      { items: [dashboard, appointments, { to: rolePath(user.role, 'register-booking'), label: 'Register booking', icon: 'ic-plus' }] },
       { label: 'Hospital', items: [directory,
-        { to: '/patients', label: 'Patients', icon: 'ic-user' },
-        { to: '/departments', label: 'Departments', icon: 'ic-building' },
-        { to: '/rooms', label: 'Rooms', icon: 'ic-building' },
+        { to: rolePath(user.role, 'patients'), label: 'Patients', icon: 'ic-user' },
+        { to: rolePath(user.role, 'departments'), label: 'Departments', icon: 'ic-building' },
+        { to: rolePath(user.role, 'rooms'), label: 'Rooms', icon: 'ic-building' },
         { ...complaints, label: 'Complaints Management' },
-        { to: '/bulk-sms', label: 'Bulk SMS', icon: 'ic-chat' },
+        { to: rolePath(user.role, 'bulk-sms'), label: 'Bulk SMS', icon: 'ic-chat' },
       ] },
       { label: 'Finance', items: [payments, refunds] },
       { label: 'Oversight', items: [
-        { to: '/reports', label: 'Reports & Analytics', icon: 'ic-chart' },
-        { to: '/activity-log', label: 'Activity log', icon: 'ic-clipboard' },
+        { to: rolePath(user.role, 'reports'), label: 'Reports & Analytics', icon: 'ic-chart' },
+        { to: rolePath(user.role, 'activity-log'), label: 'Activity log', icon: 'ic-clipboard' },
       ] },
     );
   }
