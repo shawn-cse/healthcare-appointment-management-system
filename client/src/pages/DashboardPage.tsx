@@ -63,7 +63,7 @@ function TodayQueue({ date, todayAppointments }: { date: string; todayAppointmen
                         <StatusPill status={a.status} label={a.status_display} />
                       </td>
                       <td>
-                        <Link className="table-action" to={`/appointments/${a.id}`}>
+                        <Link className="table-action" to={`/appointments/${a.reference}`}>
                           Open
                         </Link>
                       </td>
@@ -209,7 +209,7 @@ export default function DashboardPage() {
             </div>
             <div className="pd-unpaid-items">
               {unpaid.slice(0, 3).map((appt) => (
-                <Link key={appt.id} to={`/appointments/${appt.id}`} className="pd-unpaid-chip">
+                <Link key={appt.id} to={`/appointments/${appt.reference}`} className="pd-unpaid-chip">
                   <span>{appt.reference}</span>
                   <span>{appt.doctor.full_doctor_title || appt.doctor.name}</span>
                   <b>Tk. {Math.round(appt.fee)}</b>
@@ -238,7 +238,7 @@ export default function DashboardPage() {
                   const day = String(dt.getDate()).padStart(2, '0');
                   const month = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(dt);
                   return (
-                    <Link key={a.id} className="appointment-item pd-appt-row" to={`/appointments/${a.id}`}>
+                    <Link key={a.id} className="appointment-item pd-appt-row" to={`/appointments/${a.reference}`}>
                       <div className="date-box">
                         <b>{day}</b>
                         <small>{month}</small>
@@ -308,7 +308,7 @@ export default function DashboardPage() {
                 <ul className="pd-history-list">
                   {history.map((h) => (
                     <li key={h.id}>
-                      <Link to={`/appointments/${h.id}`}>
+                      <Link to={`/appointments/${h.reference}`}>
                         <div>
                           <strong>{h.doctor.full_doctor_title || `Dr. ${h.doctor.name}`}</strong>
                           <small>{h.doctor.department?.name || 'Consultation'} · {formatLongDate(h.slot.date)}</small>
@@ -536,7 +536,7 @@ export default function DashboardPage() {
               <ol className="reception-queue">
                 {todayAppointments.map((appointment) => (
                   <li key={appointment.id}>
-                    <Link className="reception-queue-row" to={`/appointments/${appointment.id}`} aria-label={`Open appointment for ${appointment.patient_name}, ${appointment.reference}`}>
+                    <Link className="reception-queue-row" to={`/appointments/${appointment.reference}`} aria-label={`Open appointment for ${appointment.patient_name}, ${appointment.reference}`}>
                       <time className="reception-time">{appointment.consultation_time_12h ?? appointment.slot.start_time_12h}</time>
                       <span className="reception-person"><strong>{appointment.patient_name}</strong><small>{appointment.reference}{appointment.serial_number ? ` · Queue #${appointment.serial_number}` : ''}</small></span>
                       <span className="reception-doctor"><strong>{appointment.doctor.full_doctor_title || appointment.doctor.name}</strong><small>{appointment.doctor.department?.name}</small></span>

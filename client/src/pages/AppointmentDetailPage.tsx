@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { AppointmentEditor } from '../components/AppointmentEditor.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -23,6 +23,7 @@ type RescheduleSlot = { id: number; label: string; next_consultation_time_12h?: 
 
 export default function AppointmentDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const transaction = searchParams.get('transaction');
   const { user } = useAuth();
@@ -60,7 +61,14 @@ export default function AppointmentDetailPage() {
     setLoading(true);
     api
       .get<DetailResponse>(`/appointments/${id}`, { signal: controller.signal })
-      .then((res) => setData(res.data))
+      .then((res) => {
+        setData(res.data);
+        const ref = res.data.appointment.reference;
+        if (ref && id && /^\d+$/.test(id)) {
+          const qs = searchParams.toString();
+          navigate(`/appointments/${ref}${qs ? `?${qs}` : ''}`, { replace: true });
+        }
+      })
       .catch((err) => {
         if (!controller.signal.aborted) showToast(getApiErrorMessage(err, 'Appointment not found.'), 'error');
       })
@@ -436,7 +444,7 @@ export default function AppointmentDetailPage() {
       </section>}
       {!!data.patient_history?.length && <section className="panel padded-panel" style={{ marginTop: 20 }}>
         <h2>Patient appointment history</h2><ul>{data.patient_history.map((visit) => <li key={visit.id}>
-          <Link to={`/appointments/${visit.id}`}>{visit.reference}</Link> {formatLongDate(visit.date)} <StatusPill status={visit.status} />
+          <Link to={`/appointments/${visit.reference}`}>{visit.reference}</Link> {formatLongDate(visit.date)} <StatusPill status={visit.status} />
         </li>)}</ul>
       </section>}
 

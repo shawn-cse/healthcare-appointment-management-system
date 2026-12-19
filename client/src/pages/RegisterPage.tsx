@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
+import { dashboardPath } from '../components/Navigation.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 
@@ -118,7 +119,7 @@ export default function RegisterPage() {
   }, [form.username]);
 
   if (user) {
-    return <Navigate to={nextUrl.startsWith('/') ? nextUrl : '/dashboard'} replace />;
+    return <Navigate to={nextUrl.startsWith('/') ? nextUrl : dashboardPath(user.role)} replace />;
   }
 
   const dobAge = (() => {
@@ -146,7 +147,7 @@ export default function RegisterPage() {
         ? 'Your account has been created. Welcome to Green Hospital.'
         : `Your account has been created. Your username is ${account.username}.`;
       showToast(message, 'success');
-      navigate(nextUrl.startsWith('/') ? nextUrl : '/dashboard', { replace: true });
+      navigate(nextUrl.startsWith('/') ? nextUrl : dashboardPath(account.role), { replace: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, 'Unable to create account.');
       setErrorMsg(msg);

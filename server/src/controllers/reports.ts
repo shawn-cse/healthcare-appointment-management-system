@@ -89,9 +89,9 @@ export async function dashboard(req: Request, res: Response): Promise<void> {
     prisma.refundRequest.findMany({ where: { appointment: scope, ...(user.role === 'receptionist' ? { status: { in: ['approved', 'processing', 'completed'] } } : {}) }, orderBy: { createdAt: 'desc' }, take: 15, select: { id: true, status: true, createdAt: true, completedAt: true, reviewedAt: true, appointment: { select: { id: true, reference: true } } } }),
   ]);
   const notifications = [
-    ...recentBookings.map((item) => ({ id: `appointment-${item.id}`, link: `/appointments/${item.id}`, label: `Appointment ${item.reference} · ${item.status.replaceAll('_', ' ')}`, date: item.updatedAt })),
+    ...recentBookings.map((item) => ({ id: `appointment-${item.id}`, link: `/appointments/${item.reference}`, label: `Appointment ${item.reference} · ${item.status.replaceAll('_', ' ')}`, date: item.updatedAt })),
     ...recentTickets.map((item) => ({ id: `complaint-${item.id}`, link: `/complaints/${item.id}`, label: `${item.subject} · ${item.status}`, date: item.updatedAt })),
-    ...recentRefunds.map((item) => ({ id: `refund-${item.id}`, link: `/appointments/${item.appointment.id}`, label: `Refund for ${item.appointment.reference} · ${item.status}`, date: item.completedAt ?? item.reviewedAt ?? item.createdAt })),
+    ...recentRefunds.map((item) => ({ id: `refund-${item.id}`, link: `/appointments/${item.appointment.reference}`, label: `Refund for ${item.appointment.reference} · ${item.status}`, date: item.completedAt ?? item.reviewedAt ?? item.createdAt })),
   ].sort((a, b) => +b.date - +a.date);
 
   if (user.role === 'patient') {

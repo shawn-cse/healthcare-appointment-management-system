@@ -207,13 +207,17 @@ export async function listAppointments(req: Request, res: Response): Promise<voi
 }
 
 export async function getAppointment(req: Request, res: Response): Promise<void> {
-  if (!/^\d+$/.test(req.params.id)) throw new HttpError(404, 'Appointment not found.');
-  const id = BigInt(req.params.id);
-  const appt = await prisma.appointment.findUnique({
-    where: { id },
-    include: appointmentInclude,
-  });
+  const raw = req.params.id.trim();
+  let appt;
+  if (/^\d+$/.test(raw)) {
+    appt = await prisma.appointment.findUnique({ where: { id: BigInt(raw) }, include: appointmentInclude });
+  } else if (/^[A-Za-z0-9]{4,16}$/.test(raw)) {
+    appt = await prisma.appointment.findUnique({ where: { reference: raw.toUpperCase() }, include: appointmentInclude });
+  } else {
+    throw new HttpError(404, 'Appointment not found.');
+  }
   if (!appt) throw new HttpError(404, 'Appointment not found.');
+  const id = appt.id;
   if (!(await appointmentAllowed(req.user!, appt))) {
     throw new HttpError(404, 'Appointment not found.');
   }
@@ -702,7 +706,7 @@ export async function paymentCallback(req: Request, res: Response): Promise<void
       res.status(200).send('OK');
       return;
     }
-    res.redirect(`/appointments/${appt.id}?payment=success`);
+    res.redirect(`/appointments/${appt.reference}?payment=success`);
   } catch {
     if (result === 'ipn') {
       res.status(503).send('Gateway verification unavailable.');

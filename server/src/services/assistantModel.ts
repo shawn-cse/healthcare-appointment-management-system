@@ -6,11 +6,12 @@ import { findDoctorMention, findPublicDepartmentMention } from './assistantLooku
 const model = 'qwen3:1.7b';
 const tools = [
   'hospital', 'departments', 'doctors', 'slots', 'policy', 'appointments', 'payments', 'refunds',
-  'support', 'request_change', 'greeting', 'farewell', 'thanks', 'find_doctor', 'capabilities', 'clarify', 'medical', 'unknown',
+  'support', 'request_change', 'greeting', 'farewell', 'thanks', 'find_doctor', 'capabilities', 'smalltalk', 'clarify', 'medical', 'unknown',
 ] as const;
 const topics = [
   'contact', 'hours', 'services', 'count', 'fees', 'profile', 'location', 'booking', 'payment',
   'cancellation', 'reschedule', 'visit_types', 'register', 'walk_in', 'queue', 'support_guide',
+  'prepare_visit', 'how_are_you', 'ack', 'first_time',
 ] as const;
 const hospitalFacts = ['address', 'hotline', 'hours', 'services', 'department_count', 'doctor_count', 'staff_count', 'receptionist_count'] as const;
 export type HospitalFact = typeof hospitalFacts[number];
@@ -155,14 +156,40 @@ function supportsHospitalFact(fact: HospitalFact, text: string) {
   }
 }
 
+const howAreYou = /^(?:how (?:are|r) (?:you|u)(?: doing| today)?|what'?s up|sup|ki khobor|kemon (?:acho|achen)|আপনি কেমন আছেন|তুমি কেমন আছো|কেমন আছেন)$/iu;
+const ackMessage = /^(?:ok(?:ay)?|alright|got it|cool|great|awesome|nice|good|fine|understood|sure|ঠিক আছে|আচ্ছা|বুঝেছি|ধন্যবাদ ঠিক আছে)$/iu;
+const prepareVisitCue = /\b(?:what should i bring|what to bring|prepare for (?:my |a )?visit|before (?:my |a )?(?:visit|appointment)|documents? (?:to bring|needed|required))\b|কী নিয়ে আসব|কী সাথে আনব|ভিজিটের আগে/iu;
+const firstTimeCue = /\b(?:i am (?:a )?new (?:patient|here)|first time (?:here|visiting|patient)|new to (?:this|green) hospital)\b|আমি নতুন রোগী|প্রথমবার আসছি/iu;
+
 async function commonLookup(chat: AssistantChat): Promise<AssistantTool | undefined> {
   const text = chat.message.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
   if (greeting.test(text)) return { tool: 'greeting' };
   if (farewell.test(text)) return { tool: 'farewell' };
   if (thanks.test(text)) return { tool: 'thanks' };
+  if (howAreYou.test(text)) return { tool: 'smalltalk', topic: 'how_are_you' };
+  if (ackMessage.test(text)) return { tool: 'smalltalk', topic: 'ack' };
   if (capabilitiesRequest.test(text)) return { tool: 'capabilities' };
+  if (prepareVisitCue.test(text)) return { tool: 'policy', topic: 'prepare_visit' };
+  if (firstTimeCue.test(text)) return { tool: 'smalltalk', topic: 'first_time' };
   const request = text.replace(/^(?:(?:hello|hi|hey|হ্যালো|হাই)\s+)+/u, '');
   if (generalDoctorRequest.test(request) || banglaDoctorRequest.test(request)) return { tool: 'find_doctor' };
+  const cheapestQuery = /\b(?:cheapest|lowest fee|most affordable|least expensive)\b|সবচেয়ে কম ফি/iu.test(text);
+  const experiencedQuery = /\b(?:most experienced|senior(?:most)?|top experienced)\b|সবচেয়ে অভিজ্ঞ/iu.test(text);
+  if ((cheapestQuery || experiencedQuery) && !/\bmy\b|আমার/iu.test(text)) {
+    const specialtyMatch = specialties.find(([pattern]) => pattern.test(text))?.[1];
+    const genderMatch = /\b(?:female|woman|women|lady|mohila)\b|মহিলা|নারী/iu.test(text)
+      ? 'female' as const
+      : /\b(?:male|man|men)\b|পুরুষ/iu.test(text)
+        ? 'male' as const
+        : undefined;
+    return {
+      tool: 'doctors',
+      query: specialtyMatch,
+      gender: genderMatch,
+      order: cheapestQuery ? 'fee_asc' : 'experience',
+      topic: cheapestQuery ? 'fees' : 'profile',
+    };
+  }
   if (!medicalBoundaryCue.test(text)) {
     if (/\b(?:follow ?up|report review|first visit|visit types?)\b|ফলো ?আপ|রিপোর্ট রিভিউ|ভিজিটের ধরন/iu.test(text) && !/\bmy\b|আমার/iu.test(text) && !doctorTitle.test(text)) {
       return { tool: 'policy', topic: 'visit_types' };

@@ -194,7 +194,7 @@ export default function RefundsPage() {
                     <td>
                       {r.appointment ? (
                         <Link
-                          to={`/appointments/${r.appointment.id}`}
+                          to={`/appointments/${r.appointment.reference}`}
                           style={{ fontWeight: 700, color: 'var(--forest)' }}
                         >
                           {r.appointment.reference}

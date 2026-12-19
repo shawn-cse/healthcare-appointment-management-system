@@ -37,8 +37,9 @@ export default function BookPage() {
     setError('');
     setSaving(true);
     try {
-      const response = await api.post<{ appointment: { id: number }; message: string }>('/appointments', { slot_id: data.slot.id, visit_type: visit, payment_method: payment });
+      const response = await api.post<{ appointment: { id: number; reference: string }; message: string }>('/appointments', { slot_id: data.slot.id, visit_type: visit, payment_method: payment });
       const apptId = response.data.appointment.id;
+      const apptRef = response.data.appointment.reference || apptId;
       if (payment === 'online' && data.gateway_enabled) {
         try {
           const gw = await api.post<{ gateway_url: string }>(`/appointments/${apptId}/pay-online`);
@@ -48,12 +49,12 @@ export default function BookPage() {
           }
         } catch (gwErr) {
           showToast(getApiErrorMessage(gwErr, 'Appointment reserved, but online checkout could not start yet. You can retry payment below.'), 'warning');
-          navigate(`/appointments/${apptId}`);
+          navigate(`/appointments/${apptRef}`);
           return;
         }
       }
       showToast(response.data.message, 'success');
-      navigate(`/appointments/${apptId}`);
+      navigate(`/appointments/${apptRef}`);
     } catch (err) { setError(getApiErrorMessage(err, 'Could not book this appointment.')); }
     finally { setSaving(false); }
   }

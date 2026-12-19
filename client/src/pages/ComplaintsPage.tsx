@@ -142,7 +142,7 @@ export default function ComplaintsPage() {
               value: (item) => item.appointment?.reference || '',
               cell: (item) =>
                 item.appointment ? (
-                  <Link to={`/appointments/${item.appointment.id}`}>
+                  <Link to={`/appointments/${item.appointment.reference}`}>
                     {item.appointment.reference}
                   </Link>
                 ) : (
@@ -284,7 +284,7 @@ export function ComplaintDetailPage() {
           {ticket.appointment && user?.is_active && (
             <p>
               Appointment{' '}
-              <Link to={`/appointments/${ticket.appointment.id}`}>
+              <Link to={`/appointments/${ticket.appointment.reference}`}>
                 {ticket.appointment.reference}
               </Link>
             </p>

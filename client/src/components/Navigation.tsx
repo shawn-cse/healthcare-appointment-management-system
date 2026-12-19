@@ -1,5 +1,14 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import type { UserRole } from '../types/index.ts';
+
+export function dashboardPath(role: UserRole): string {
+  return `/${role}/dashboard`;
+}
+
+export function profilePath(role: UserRole): string {
+  return `/${role}/profile`;
+}
 
 const scrollPositions = new Map<string, number>();
 
@@ -15,7 +24,7 @@ export function canonicalPageUrl({ pathname, search, hash }: Pick<Location, 'pat
     if (hash === '#hospital-policy') return '/policy';
     if (hash === '#contact-us') return '/contact';
   }
-  if (/^\/appointments\/\d+$/.test(path) && /^#payment-\d+$/.test(hash)) {
+  if (/^\/appointments\/[A-Za-z0-9]+$/.test(path) && /^#payment-\d+$/.test(hash)) {
     const params = new URLSearchParams(search);
     params.set('transaction', hash.slice('#payment-'.length));
     return `${path}?${params}`;

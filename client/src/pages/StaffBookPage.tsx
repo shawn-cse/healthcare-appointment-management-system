@@ -214,7 +214,7 @@ export default function StaffBookPage() {
         }
       );
       showToast(res.data.message || `Appointment ${res.data.appointment.reference} booked.`, 'success');
-      navigate(`/appointments/${res.data.appointment.id}`);
+      navigate(`/appointments/${res.data.appointment.reference || res.data.appointment.id}`);
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Could not complete reservation.'), 'error');
     } finally {

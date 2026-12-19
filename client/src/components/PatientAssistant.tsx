@@ -76,7 +76,7 @@ function AssistantBooking({ slot, t, onClose, onBooked }: {
       onBooked({
         text: receipt.consultation_time_12h
           ? `${result} ${t('Consultation time', 'পরামর্শের সময়')} · ${receipt.consultation_time_12h}` : result,
-        links: [{ href: `/appointments/${receipt.id}`, label: payment === 'online' ? t('Open appointment to pay', 'পেমেন্ট করতে অ্যাপয়েন্টমেন্ট খুলুন') : t('View appointment', 'অ্যাপয়েন্টমেন্ট দেখুন') }],
+        links: [{ href: `/appointments/${receipt.reference}`, label: payment === 'online' ? t('Open appointment to pay', 'পেমেন্ট করতে অ্যাপয়েন্টমেন্ট খুলুন') : t('View appointment', 'অ্যাপয়েন্টমেন্ট দেখুন') }],
       });
     } catch (err) {
       if (!signal?.aborted) setError(getApiErrorMessage(err, t('Could not complete the booking.', 'বুকিং সম্পন্ন করা যায়নি।')));

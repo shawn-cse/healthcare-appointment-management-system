@@ -353,7 +353,7 @@ async function patientAnswer(plan: AssistantTool, user: User | undefined, t: Loc
       : items.length ? t('Here are the matching records from your account.', 'আপনার অ্যাকাউন্টে পাওয়া তথ্য।')
         : t('I found no matching records in your account.', 'আপনার অ্যাকাউন্টে মিল আছে এমন তথ্য পাইনি।'),
     cards: items.map((item) => ({
-      title: `${item.reference} · ${assistantDoctorName(item.slot.doctor)}`, href: `/appointments/${item.id}`,
+      title: `${item.reference} · ${assistantDoctorName(item.slot.doctor)}`, href: `/appointments/${item.reference}`,
       ...(request && ['pending', 'confirmed'].includes(item.status) && appointmentStart(item) > new Date()
         ? { request: { id: String(item.id), category: plan.topic === 'reschedule' ? 'reschedule' : 'cancel_appointment' } as const } : {}),
       lines: [
@@ -477,6 +477,11 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
           'লগইন করা রোগীরা সরাসরি সহায়তা পেজ থেকে অভিযোগ বা সহায়তার টিকিট জমা দিতে পারেন, অথবা আসন্ন অ্যাপয়েন্টমেন্ট থেকে বাতিল/সময় পরিবর্তনের অনুরোধ করতে পারেন।',
           [{ href: '/complaints/new', label: t('Submit a request', 'অনুরোধ জমা দিন') }, { href: '/complaints', label: t('Patient support', 'রোগী সহায়তা') }],
         ],
+        prepare_visit: [
+          'For your appointment, please bring your booking reference or serial number, any previous prescriptions or test reports, and arrive about 15 minutes before your consultation time.',
+          'আপনার অ্যাপয়েন্টমেন্টের জন্য বুকিং রেফারেন্স বা সিরিয়াল নম্বর, আগের প্রেসক্রিপশন বা পরীক্ষার রিপোর্ট সাথে আনুন এবং পরামর্শের সময়ের প্রায় ১৫ মিনিট আগে উপস্থিত থাকুন।',
+          [{ href: '/appointments', label: t('My appointments', 'আমার অ্যাপয়েন্টমেন্ট') }, contact],
+        ],
       };
       const entry = plan.topic ? policyMap[plan.topic] : undefined;
       if (entry) return { text: t(entry[0], entry[1]), links: entry[2] };
@@ -492,6 +497,32 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
       ),
       links: [{ href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') }, { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') }, contact],
     };
+    case 'smalltalk': {
+      if (plan.topic === 'how_are_you') {
+        return {
+          text: t(
+            'I am doing great and ready to help! What can I assist you with today — finding a doctor, checking fees or slots, or hospital info?',
+            'আমি ভালো আছি এবং সাহায্য করতে প্রস্তুত! আজ আপনাকে কীভাবে সাহায্য করতে পারি — চিকিৎসক খোঁজা, ফি বা স্লট দেখা, নাকি হাসপাতালের তথ্য?',
+          ),
+          links: [{ href: '/doctors', label: t('Find a doctor', 'চিকিৎসক খুঁজুন') }, { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') }],
+        };
+      }
+      if (plan.topic === 'first_time') {
+        return {
+          text: t(
+            'Welcome to Green Hospital! As a new patient, you can browse our specialties and doctors, create a free account to book online, and bring your previous reports or prescriptions on your visit day.',
+            'গ্রিন হাসপাতালে স্বাগতম! নতুন রোগী হিসেবে আপনি আমাদের বিভাগ ও চিকিৎসক দেখে অ্যাকাউন্ট খুলে অনলাইনে বুক করতে পারেন এবং ভিজিটের দিন আগের রিপোর্ট বা প্রেসক্রিপশন সাথে আনতে পারেন।',
+          ),
+          links: [{ href: '/register', label: t('Create patient account', 'রোগী অ্যাকাউন্ট খুলুন') }, { href: '/doctors', label: t('Browse doctors', 'চিকিৎসক দেখুন') }],
+        };
+      }
+      return {
+        text: t(
+          'Glad that helped! Let me know anytime if you want to check a doctor, book a visit, or look up your appointment.',
+          'জেনে ভালো লাগল! যেকোনো সময় চিকিৎসক খোঁজা, ভিজিট বুক করা বা অ্যাপয়েন্টমেন্ট দেখার জন্য জানাতে পারেন।',
+        ),
+      };
+    }
     case 'doctors': return doctorAnswer(plan, t);
     case 'find_doctor': return {
       text: t('Which specialty or doctor are you looking for?', 'আপনি কোন বিভাগের বিশেষজ্ঞ বা কোন চিকিৎসককে খুঁজছেন?'),
@@ -507,7 +538,18 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
     case 'farewell': return { text: t('Goodbye. Take care.', 'বিদায়। ভালো থাকবেন।') };
     case 'thanks': return { text: t('You’re welcome.', 'আপনাকে স্বাগতম।') };
     case 'clarify': return clarifyAnswer(t);
-    default: return { text: t('I couldn’t verify that from the hospital information I can access. Try asking about a doctor, an available visit, or hospital services.', 'হাসপাতালের যে তথ্য আমার কাছে আছে, তা দিয়ে এটি যাচাই করতে পারিনি। চিকিৎসক, খালি সেশন বা হাসপাতালের সেবা সম্পর্কে জানতে পারেন।'), links: [contact] };
+    default: return {
+      text: t(
+        'I don’t have verified hospital data for that specific question yet. I can help you find a doctor (by specialty, name, fee, or symptoms), check open slots, explain hospital policies, or check your appointments and payments.',
+        'এই নির্দিষ্ট প্রশ্নের জন্য আমার কাছে যাচাইকৃত হাসপাতালের তথ্য নেই। তবে আমি বিভাগ, নাম, ফি বা উপসর্গ অনুযায়ী চিকিৎসক খুঁজতে, খালি স্লট দেখতে, নীতিমালা জানাতে বা আপনার অ্যাপয়েন্টমেন্ট ও পেমেন্ট দেখাতে সাহায্য করতে পারি।',
+      ),
+      links: [
+        { href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') },
+        { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') },
+        { href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') },
+        contact,
+      ],
+    };
   }
 }
 

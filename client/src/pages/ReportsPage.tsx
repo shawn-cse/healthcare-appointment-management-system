@@ -579,7 +579,7 @@ export default function ReportsPage() {
                 {
                   heading: 'Appointment',
                   value: (a) => a.reference,
-                  cell: (a) => <Link to={`/appointments/${a.id}`}>{a.reference}</Link>,
+                  cell: (a) => <Link to={`/appointments/${a.reference}`}>{a.reference}</Link>,
                 },
                 { heading: 'Doctor', value: (a) => a.doctor.name },
                 { heading: 'Patient', value: (a) => a.patient_name },
@@ -626,7 +626,7 @@ export default function ReportsPage() {
                   heading: 'Transaction',
                   value: (item) => item.id,
                   cell: (item) => (
-                    <Link to={`/appointments/${item.appointment_id}?transaction=${item.id}`}>
+                    <Link to={`/appointments/${item.reference}?transaction=${item.id}`}>
                       #{item.id}
                     </Link>
                   ),

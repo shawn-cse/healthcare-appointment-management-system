@@ -524,7 +524,7 @@ export default function AppointmentsPage() {
                       </td>
                     )}
                     <td>
-                      <Link to={`/appointments/${ap.id}`} style={{ fontWeight: 700, color: 'var(--forest)' }}>
+                      <Link to={`/appointments/${ap.reference}`} style={{ fontWeight: 700, color: 'var(--forest)' }}>
                         {ap.reference}
                       </Link>
                       <div className="muted" style={{ fontSize: '0.78rem' }}>
@@ -601,7 +601,7 @@ export default function AppointmentsPage() {
                       {isPatient ? (
                         <Link className="button button-small button-outline" to={`/complaints/new?appointment=${ap.id}&issue=1`}>Report Issue</Link>
                       ) : (
-                        <Link className="button button-small button-outline" to={`/appointments/${ap.id}`}
+                        <Link className="button button-small button-outline" to={`/appointments/${ap.reference}`}
                           state={{ returnTo: `/appointments?${searchParams.toString()}` }}>Manage appointment</Link>
                       )}
                     </td>

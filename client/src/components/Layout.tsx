@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Department } from '../types/index.ts';
 import { Icon } from './Icons.tsx';
-import { PageContent } from './Navigation.tsx';
+import { PageContent, dashboardPath, profilePath } from './Navigation.tsx';
 
 interface NavItem {
   to: string;
@@ -68,7 +68,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  const dashboard = { to: '/dashboard', label: 'Dashboard', icon: 'ic-grid' };
+  const dashboard = { to: dashboardPath(user.role), label: 'Dashboard', icon: 'ic-grid' };
   const appointments = { to: '/appointments', label: 'Appointments', icon: 'ic-calendar' };
   const payments = { to: '/payments', label: 'Payments', icon: 'ic-wallet' };
   const refunds = { to: '/finance/refunds', label: 'Refunds', icon: 'ic-wallet' };
@@ -165,7 +165,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       <div className="sidebar-scrim" onClick={() => setMobileNavOpen(false)} />
       <aside className="sidebar" id="sidebar">
         <div className="sidebar-header-row">
-          <Link className="brand sidebar-brand" to="/dashboard">
+          <Link className="brand sidebar-brand" to={dashboardPath(user.role)}>
             <span className="brand-mark-emblem">
               <svg className="brand-logo-icon" viewBox="0 0 40 40">
                 <use href="#ic-hospital-logo" />
@@ -224,7 +224,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </svg>
             </button>
             <div className="topbar-collapsed-brand" id="topbar-collapsed-brand">
-              <Link className="brand" to="/dashboard">
+              <Link className="brand" to={dashboardPath(user.role)}>
                 <span className="brand-mark-emblem">
                   <svg className="brand-logo-icon" viewBox="0 0 40 40">
                     <use href="#ic-hospital-logo" />
@@ -302,7 +302,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </div>
                 <div className="dropdown-divider" />
                 {user.is_active && <div className="dropdown-links-list">
-                  <Link to="/profile" className="dropdown-link-item" role="menuitem">
+                  <Link to={profilePath(user.role)} className="dropdown-link-item" role="menuitem">
                     <Icon id="ic-settings" />
                     <span>Profile Settings</span>
                   </Link>

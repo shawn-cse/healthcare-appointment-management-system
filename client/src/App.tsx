@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { discardOtherConversations } from './api/assistantConversation.ts';
 import { AppLayout, PublicLayout } from './components/Layout.tsx';
-import { canonicalPageUrl } from './components/Navigation.tsx';
+import { canonicalPageUrl, dashboardPath, profilePath } from './components/Navigation.tsx';
 import { LoadingScreen } from './components/UI.tsx';
 import { useAuth } from './context/AuthContext.tsx';
 import type { UserRole } from './types/index.ts';
@@ -57,8 +57,27 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: React.R
   if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/login" replace />;
   if (!user.is_active) return <Navigate to="/complaints" replace />;
-  if (!roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
+  if (!roles.includes(user.role)) return <Navigate to={dashboardPath(user.role)} replace />;
   return <>{children}</>;
+}
+
+function RoleRedirect({ target }: { target: 'dashboard' | 'profile' }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!user.is_active) return <Navigate to="/complaints" replace />;
+  return <Navigate to={target === 'dashboard' ? dashboardPath(user.role) : profilePath(user.role)} replace />;
+}
+
+function RolePage({ target }: { target: 'dashboard' | 'profile' }) {
+  const { user, loading } = useAuth();
+  const { role } = useParams<{ role: string }>();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!user.is_active) return <Navigate to="/complaints" replace />;
+  const expected = target === 'dashboard' ? dashboardPath(user.role) : profilePath(user.role);
+  if (role !== user.role) return <Navigate to={expected} replace />;
+  return target === 'dashboard' ? <DashboardPage /> : <ProfilePage />;
 }
 
 export default function App() {
@@ -98,14 +117,8 @@ export default function App() {
               </RequireRole>
             }
           />
-          <Route
-            path="/dashboard"
-            element={
-              <RequireAuth>
-                <DashboardPage />
-              </RequireAuth>
-            }
-          />
+          <Route path="/dashboard" element={<RoleRedirect target="dashboard" />} />
+          <Route path="/:role/dashboard" element={<RolePage target="dashboard" />} />
           <Route
             path="/appointments"
             element={
@@ -279,15 +292,9 @@ export default function App() {
             }
           />
           <Route path="/audit" element={<Navigate to="/activity-log" replace />} />
-          <Route
-            path="/profile"
-            element={
-              <RequireAuth>
-                <ProfilePage />
-              </RequireAuth>
-            }
-          />
-          <Route path="/profile/password" element={<Navigate to="/profile" replace />} />
+          <Route path="/profile" element={<RoleRedirect target="profile" />} />
+          <Route path="/:role/profile" element={<RolePage target="profile" />} />
+          <Route path="/profile/password" element={<RoleRedirect target="profile" />} />
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
