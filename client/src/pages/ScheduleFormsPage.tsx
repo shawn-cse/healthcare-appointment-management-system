@@ -44,7 +44,11 @@ export function WeeklyFormPage() {
             setWeekday(found.weekday);
             setStartTime(found.start_time.slice(0, 5));
             setEndTime(found.end_time.slice(0, 5));
-            setPlan({ minutes_per_patient: found.minutes_per_patient ?? null, capacity: found.minutes_per_patient ? found.capacity ?? 30 : 30 });
+            setPlan({
+              booking_mode: found.booking_mode ?? 'default',
+              minutes_per_patient: found.minutes_per_patient ?? null,
+              capacity: found.minutes_per_patient ? found.capacity ?? 30 : 30,
+            });
           } else {
             showToast('The consultation period could not be found.', 'error');
             navigate(`/schedules?doctor=${doctorPk}`);
@@ -60,7 +64,7 @@ export function WeeklyFormPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (plan.minutes_per_patient !== null && sessionLength(startTime, endTime) < plan.capacity * plan.minutes_per_patient) {
+    if (plan.booking_mode === 'limited' && plan.minutes_per_patient !== null && sessionLength(startTime, endTime) < plan.capacity * plan.minutes_per_patient) {
       showToast('Extend the session or adjust the patient plan before saving.', 'error');
       return;
     }

@@ -563,7 +563,7 @@ export default function AppointmentsPage() {
                     <td>
                       <strong>{formatDisplayDate(ap.slot.date)}</strong>
                       <div className="muted" style={{ fontSize: '0.82rem' }}>
-                        {ap.slot.start_time_12h} – {ap.slot.end_time_12h}
+                        {ap.consultation_time_12h ?? `${ap.slot.start_time_12h} – ${ap.slot.end_time_12h}`}
                       </div>
                     </td>
                     <td>{ap.visit_type_display}</td>

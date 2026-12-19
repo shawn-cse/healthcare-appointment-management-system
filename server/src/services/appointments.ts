@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Prisma, PrismaClient, User, WeeklyAvailability } from '@prisma/client';
+import type { AppointmentSlot, Prisma, PrismaClient, User, WeeklyAvailability } from '@prisma/client';
 import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
@@ -18,9 +18,35 @@ import {
 } from '../utils/dateTime.js';
 import { doctorAllowed } from './access.js';
 import { logAudit } from './audit.js';
+import { appointmentStart, sessionAvailability } from './sessionPlanning.js';
 import { userDisplayName } from './serialize.js';
 
 export const ACTIVE_APPOINTMENT_STATUSES = ['pending', 'confirmed', 'completed', 'no_show'];
+
+const activeVisits = { status: { in: ACTIVE_APPOINTMENT_STATUSES } };
+const visitPosition = { serialNumber: true, consultationTime: true, consultationMinutes: true } as const;
+export const slotBookingStats = {
+  _count: { select: { appointments: { where: activeVisits } } },
+  appointments: {
+    where: { ...activeVisits, slot: { unlimited: false, minutesPerPatient: { not: null } } },
+    select: visitPosition,
+    take: 100,
+  },
+} satisfies Prisma.AppointmentSlotInclude;
+
+export async function reserveSessionPosition(tx: Prisma.TransactionClient, slot: AppointmentSlot, fullStatus = 409) {
+  const where = { slotId: slot.id, ...activeVisits };
+  const count = slot.unlimited ? 0 : await tx.appointment.count({ where });
+  if (!slot.unlimited && count >= slot.capacity) throw new HttpError(fullStatus, 'This consultation session is full.');
+  if (!slot.unlimited && slot.minutesPerPatient !== null) {
+    const visits = await tx.appointment.findMany({ where, select: visitPosition });
+    const position = sessionAvailability(slot, visits.length, visits).next;
+    if (!position) throw new HttpError(fullStatus, 'This consultation session is full.');
+    return position;
+  }
+  const latest = await tx.appointment.aggregate({ where: { slotId: slot.id }, _max: { serialNumber: true } });
+  return { serialNumber: (latest._max.serialNumber ?? 0) + 1, consultationTime: null, consultationMinutes: null };
+}
 
 export function acceptsPayment(methods: string, method: string): boolean {
   return ['cash', 'online'].includes(method) && methods.split(',').includes(method);
@@ -147,6 +173,8 @@ export async function materializeWeekly(
         startTime: pattern.startTime,
         endTime: pattern.endTime,
         capacity: cap,
+        unlimited: pattern.unlimited,
+        minutesPerPatient: pattern.minutesPerPatient,
         isOpen: true,
       });
       existingKeys.add(key);
@@ -175,9 +203,16 @@ export async function syncWeeklySlots(tx: Prisma.TransactionClient, rule: Weekly
   });
   for (const slot of slots) {
     if (localStartUtc(slot.date, slot.startTime) <= now) continue;
-    if (rule.active && pythonWeekday(slot.date) === rule.weekday && +slot.startTime === +rule.startTime && +slot.endTime === +rule.endTime) {
+    const sameStart = pythonWeekday(slot.date) === rule.weekday && +slot.startTime === +rule.startTime;
+    const timedExtension = slot.minutesPerPatient !== null && rule.minutesPerPatient !== null && +rule.endTime > +slot.endTime;
+    if (rule.active && sameStart && (+slot.endTime === +rule.endTime || timedExtension)) {
       const capacity = weeklyCapacity(rule, fallback);
-      if (capacity !== slot.capacity) await tx.appointmentSlot.update({ where: { id: slot.id }, data: { capacity } });
+      if (timedExtension || capacity !== slot.capacity || rule.unlimited !== slot.unlimited || rule.minutesPerPatient !== slot.minutesPerPatient) {
+        await tx.appointmentSlot.update({
+          where: { id: slot.id },
+          data: { endTime: rule.endTime, capacity, unlimited: rule.unlimited, minutesPerPatient: rule.minutesPerPatient },
+        });
+      }
     } else if (slot._count.appointments) {
       if (slot.isOpen) await tx.appointmentSlot.update({ where: { id: slot.id }, data: { isOpen: false } });
     } else {
@@ -320,7 +355,7 @@ export interface CreateAppointmentInput {
   notes?: string;
   collectCash?: boolean;
   cashNote?: string;
-  reviewedTerms?: { fee: number; doctorId: bigint; date: string; start: string; end: string; paymentPolicy: string; paymentDeadlineHours: number };
+  reviewedTerms?: { fee: number; doctorId: bigint; date: string; start: string; end: string; paymentPolicy: string; paymentDeadlineHours: number; consultationTime?: string | null };
 }
 
 export async function createAppointment(input: CreateAppointmentInput) {
@@ -383,16 +418,17 @@ export async function createAppointment(input: CreateAppointmentInput) {
     }
 
     validateSlotForBooking(slot, actor.role !== 'patient');
+    const patientIdentity = patientObj
+      ? { OR: [{ patientId: patientObj.id }, { patientId: null, guestPhone: phone }] }
+      : { guestPhone: phone };
 
     {
       const duplicate = await tx.appointment.findFirst({
         where: {
-          ...(patientObj ? { OR: [{ patientId: patientObj.id }, { patientId: null, guestPhone: phone }] } : { guestPhone: phone }),
+          ...patientIdentity,
           status: { in: ACTIVE_APPOINTMENT_STATUSES },
-          slot: {
-            date: slot.date,
-            startTime: slot.startTime,
-          },
+          slot: { date: slot.date },
+          AND: [{ OR: [{ slot: { startTime: slot.startTime } }, { consultationTime: slot.startTime }] }],
         },
         select: { id: true },
       });
@@ -400,22 +436,18 @@ export async function createAppointment(input: CreateAppointmentInput) {
         throw new HttpError(400, 'You already have an appointment at this time.');
       }
     }
-
-    const activeCount = await tx.appointment.count({
-      where: {
-        slotId: slot.id,
-        status: { in: ACTIVE_APPOINTMENT_STATUSES },
-      },
-    });
-    if (activeCount >= slot.capacity) {
-      throw new HttpError(
-        400,
-        `All ${slot.capacity} serials for this consultation session have been booked.`
-      );
+    const position = await reserveSessionPosition(tx, slot, 400);
+    if (position.consultationTime && +position.consultationTime !== +slot.startTime) {
+      const duplicate = await tx.appointment.count({ where: {
+        ...patientIdentity, ...activeVisits, slot: { date: slot.date },
+        AND: [{ OR: [
+          { consultationTime: position.consultationTime },
+          { consultationTime: null, slot: { startTime: position.consultationTime } },
+        ] }],
+      } });
+      if (duplicate) throw new HttpError(400, 'You already have an appointment at this time.');
     }
 
-    const latest = await tx.appointment.aggregate({ where: { slotId: slot.id }, _max: { serialNumber: true } });
-    const serialNumber = (latest._max.serialNumber ?? 0) + 1;
     const fee = await feeFor(
       slot.doctor,
       visitType,
@@ -426,6 +458,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
     if (reviewed && (
       reviewed.fee !== fee || reviewed.doctorId !== slot.doctorId || reviewed.date !== dateToIso(slot.date) ||
       reviewed.start !== timeToHm(slot.startTime) || reviewed.end !== timeToHm(slot.endTime) ||
+      (reviewed.consultationTime !== undefined && reviewed.consultationTime !== (position.consultationTime ? timeToHm(position.consultationTime) : null)) ||
       reviewed.paymentPolicy !== slot.doctor.paymentPolicy || reviewed.paymentDeadlineHours !== slot.doctor.paymentDeadlineHours
     )) {
       throw new HttpError(409, 'The appointment details have changed. Review the updated booking before confirming.');
@@ -447,7 +480,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
     const created = await tx.appointment.create({
       data: {
         reference,
-        serialNumber,
+        ...position,
         slotId: slot.id,
         patientId: patientObj ? patientObj.id : null,
         guestName: name,
@@ -611,7 +644,7 @@ export async function cancelAppointment(
       throw new HttpError(400, 'Only upcoming active appointments may be cancelled.');
     }
 
-    if (localStartUtc(appt.slot.date, appt.slot.startTime) <= new Date()) {
+    if (appointmentStart(appt) <= new Date()) {
       throw new HttpError(400, 'Appointments that have started must be handled by hospital staff.');
     }
 
@@ -703,7 +736,7 @@ export async function changeVisitStatus(appointmentId: bigint, actor: User, newS
       throw new HttpError(400, 'Only confirmed appointments can be marked completed or no-show.');
     }
 
-    if (localStartUtc(appt.slot.date, appt.slot.startTime) > new Date()) {
+    if (appointmentStart(appt) > new Date()) {
       throw new HttpError(400, 'Future appointments cannot be marked as attended.');
     }
 

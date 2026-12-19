@@ -64,7 +64,9 @@ export default function BookPage() {
     {error && <p role="alert" className="form-errors">{error}</p>}
     {!data ? !error && <LoadingScreen /> : <form className="panel padded-panel workflow-form" onSubmit={submit}>
       <div className="form-group full"><h2>{data.doctor.full_doctor_title}</h2><p>{data.doctor.department?.name} · {formatLongDate(data.slot.date)} · {data.slot.start_time_12h}–{data.slot.end_time_12h}</p>
-        {data.slot.visible_remaining !== undefined && <p>{data.slot.visible_remaining} {data.slot.visible_remaining === 1 ? 'place' : 'places'} remaining</p>}</div>
+        {data.slot.visible_remaining !== undefined && <p>{data.slot.visible_capacity} places · {data.slot.visible_booked} booked · {data.slot.visible_remaining} remaining</p>}
+        {data.slot.next_consultation_time_12h && <p>Next available time <strong>{data.slot.next_consultation_time_12h}</strong>. Your appointment slip shows the time assigned when you book.</p>}
+      </div>
       <VisitField value={visit} onChange={setVisit} eligible={data.eligible_visit_types} />
       <label className="form-group">Payment method<select className="field-control" required value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod)}>
         <option value="" disabled>Select payment method</option>

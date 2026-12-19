@@ -85,10 +85,38 @@ export async function ensureDatabaseSchema(): Promise<void> {
       }
     }
 
-    const weeklyColumns = await prisma.$queryRaw<Array<{ name: string }>>`PRAGMA table_info('hospital_weeklyavailability')`;
-    if (!weeklyColumns.some(({ name }) => name === 'minutes_per_patient')) {
-      await prisma.$executeRaw`ALTER TABLE "hospital_weeklyavailability" ADD COLUMN "minutes_per_patient" INTEGER`;
-    }
+    await prisma.$transaction(async (tx) => {
+      const weekly = await tx.$queryRaw<Array<{ name: string }>>`PRAGMA table_info('hospital_weeklyavailability')`;
+      if (!weekly.some(({ name }) => name === 'minutes_per_patient')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_weeklyavailability" ADD COLUMN "minutes_per_patient" INTEGER`;
+      }
+      if (!weekly.some(({ name }) => name === 'unlimited')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_weeklyavailability" ADD COLUMN "unlimited" BOOLEAN NOT NULL DEFAULT false`;
+      }
+      const slots = await tx.$queryRaw<Array<{ name: string }>>`PRAGMA table_info('hospital_appointmentslot')`;
+      if (!slots.some(({ name }) => name === 'unlimited')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_appointmentslot" ADD COLUMN "unlimited" BOOLEAN NOT NULL DEFAULT false`;
+      }
+      if (!slots.some(({ name }) => name === 'minutes_per_patient')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_appointmentslot" ADD COLUMN "minutes_per_patient" INTEGER`;
+        await tx.$executeRaw`
+          UPDATE "hospital_appointmentslot" AS slot
+          SET "minutes_per_patient" = (
+            SELECT rule."minutes_per_patient" FROM "hospital_weeklyavailability" AS rule
+            WHERE rule."id" = slot."template_id" AND rule."active" = true
+              AND rule."start_time" = slot."start_time" AND rule."end_time" = slot."end_time"
+          )
+          WHERE slot."template_id" IS NOT NULL AND slot."is_open" = true
+        `;
+      }
+      const appointments = await tx.$queryRaw<Array<{ name: string }>>`PRAGMA table_info('hospital_appointment')`;
+      if (!appointments.some(({ name }) => name === 'consultation_time')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_appointment" ADD COLUMN "consultation_time" DATETIME`;
+      }
+      if (!appointments.some(({ name }) => name === 'consultation_minutes')) {
+        await tx.$executeRaw`ALTER TABLE "hospital_appointment" ADD COLUMN "consultation_minutes" INTEGER`;
+      }
+    });
 
     for (const ddl of NON_DESTRUCTIVE_INDEX_SQL) {
       await prisma.$executeRawUnsafe(ddl);

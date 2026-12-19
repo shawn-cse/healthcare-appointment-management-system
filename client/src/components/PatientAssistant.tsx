@@ -15,7 +15,7 @@ type Card = { title: string; lines: string[]; href?: string; slot?: string; doct
 type Answer = { text: string; cards?: Card[]; links?: { href: string; label: string }[]; language?: Language; focus?: string };
 type Turn = Answer & { role: 'user' | 'assistant' };
 type SlotOptions = { doctor: Doctor; eligible_visit_types: VisitType[]; gateway_enabled: boolean };
-type Review = { token: string; doctor: string; date: string; start: string; end: string; fee: number };
+type Review = { token: string; doctor: string; date: string; start: string; end: string; fee: number; consultation_time_12h: string | null };
 
 function visitName(visit: VisitType, t: Translate) {
   return { first: t('First visit', 'প্রথম ভিজিট'), followup: t('Follow-up', 'ফলো-আপ'), report: t('Report review', 'রিপোর্ট পর্যালোচনা') }[visit];
@@ -61,19 +61,21 @@ function AssistantBooking({ slot, t, onClose, onBooked }: {
       const { data } = await api.post<Review>('/assistant/bookings/review', { slot, visit, payment }, { signal });
       const accepted = await confirm({
         title: t('Confirm your appointment', 'অ্যাপয়েন্টমেন্ট নিশ্চিত করুন'),
-        message: `${data.doctor} · ${data.date} · ${data.start}–${data.end} · ${visitName(visit, t)} · ৳${data.fee} · ${paymentName(payment, t)}`,
+        message: `${data.doctor} · ${data.date} · ${data.consultation_time_12h ?? `${data.start}–${data.end}`} · ${visitName(visit, t)} · ৳${data.fee} · ${paymentName(payment, t)}`,
         confirmText: t('Reserve appointment', 'অ্যাপয়েন্টমেন্ট বুক করুন'),
         cancelText: t('Go back', 'ফিরে যান'),
       });
       if (!accepted || signal?.aborted) return;
-      const { data: receipt } = await api.post<{ id: string; reference: string; status: string }>(
+      const { data: receipt } = await api.post<{ id: string; reference: string; status: string; consultation_time_12h: string | null }>(
         '/assistant/bookings/confirm', { token: data.token, confirmed: true }, { signal },
       );
       const pending = receipt.status === 'pending';
-      onBooked({
-        text: pending
+      const result = pending
           ? t(`Appointment ${receipt.reference} is reserved and awaiting payment.`, `অ্যাপয়েন্টমেন্ট ${receipt.reference} বুক হয়েছে। পেমেন্টের অপেক্ষায়।`)
-          : t(`Appointment ${receipt.reference} is confirmed.`, `অ্যাপয়েন্টমেন্ট ${receipt.reference} নিশ্চিত হয়েছে।`),
+          : t(`Appointment ${receipt.reference} is confirmed.`, `অ্যাপয়েন্টমেন্ট ${receipt.reference} নিশ্চিত হয়েছে।`);
+      onBooked({
+        text: receipt.consultation_time_12h
+          ? `${result} ${t('Consultation time', 'পরামর্শের সময়')} · ${receipt.consultation_time_12h}` : result,
         links: [{ href: `/appointments/${receipt.id}`, label: payment === 'online' ? t('Open appointment to pay', 'পেমেন্ট করতে অ্যাপয়েন্টমেন্ট খুলুন') : t('View appointment', 'অ্যাপয়েন্টমেন্ট দেখুন') }],
       });
     } catch (err) {

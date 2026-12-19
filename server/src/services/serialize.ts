@@ -12,6 +12,7 @@ import type {
   User,
   WeeklyAvailability,
 } from '@prisma/client';
+import { sessionAvailability } from './sessionPlanning.js';
 import { dateToIso, localTodayDate, timeTo12h, timeToHm, WEEKDAY_NAMES, WEEKDAY_SHORT } from '../utils/dateTime.js';
 import { mediaUrl } from '../utils/upload.js';
 import { formatAuditEventMeta } from './audit.js';
@@ -366,27 +367,29 @@ export function serializeWeekly(w: WeeklyAvailability) {
     end_time_12h: timeTo12h(w.endTime),
     duration_minutes: w.durationMinutes,
     minutes_per_patient: w.minutesPerPatient,
+    booking_mode: w.unlimited ? 'unlimited' : w.minutesPerPatient !== null ? 'limited' : 'default',
     capacity: w.capacity,
     active: w.active,
   };
 }
 
 export function serializePublicWeekly(w: WeeklyAvailability) {
-  const { capacity, duration_minutes, minutes_per_patient, ...schedule } = serializeWeekly(w);
+  const { capacity, duration_minutes, minutes_per_patient, booking_mode, ...schedule } = serializeWeekly(w);
   return schedule;
 }
 
 type SlotWithContext = AppointmentSlot & {
   doctor?: DoctorWithRelations;
-  template?: Pick<WeeklyAvailability, 'minutesPerPatient'> | null;
+  appointments?: Array<Pick<Appointment, 'serialNumber' | 'consultationTime' | 'consultationMinutes'>>;
 };
 
 export function serializeSlot(
   s: SlotWithContext,
   reservedCount = 0,
-  bookingOpen?: boolean
+  bookingOpen?: boolean,
+  windowOpen?: boolean,
 ) {
-  const remaining = Math.max(0, s.capacity - reservedCount);
+  const { remaining, next } = sessionAvailability(s, reservedCount, s.appointments);
   return {
     id: Number(s.id),
     doctor_id: Number(s.doctorId),
@@ -397,20 +400,24 @@ export function serializeSlot(
     start_time_12h: timeTo12h(s.startTime),
     end_time_12h: timeTo12h(s.endTime),
     label: `${timeTo12h(s.startTime)} – ${timeTo12h(s.endTime)}`,
-    capacity: s.capacity,
+    capacity: s.unlimited ? null : s.capacity,
     reserved: reservedCount,
     remaining,
-    ...(s.template?.minutesPerPatient != null ? { visible_remaining: remaining } : {}),
-    next_serial_number: reservedCount + 1,
-    is_full: remaining <= 0,
+    ...(s.minutesPerPatient !== null && remaining !== null ? {
+      visible_capacity: s.capacity, visible_booked: reservedCount, visible_remaining: remaining,
+      next_consultation_time_12h: next ? timeTo12h(next.consultationTime) : null,
+    } : {}),
+    next_serial_number: next?.serialNumber ?? reservedCount + 1,
+    is_full: remaining === 0,
     is_open: s.isOpen,
     ...(typeof bookingOpen === 'boolean' ? { booking_open: bookingOpen } : {}),
+    ...(typeof windowOpen === 'boolean' ? { booking_window_open: windowOpen } : {}),
     ...(s.doctor ? { doctor: serializeDoctor(s.doctor) } : {}),
   };
 }
 
-export function serializePublicSlot(s: SlotWithContext, reservedCount: number, bookingOpen?: boolean) {
-  const { capacity, reserved, remaining, next_serial_number, doctor, ...slot } = serializeSlot(s, reservedCount, bookingOpen);
+export function serializePublicSlot(s: SlotWithContext, reservedCount: number, bookingOpen?: boolean, windowOpen?: boolean) {
+  const { capacity, reserved, remaining, next_serial_number, doctor, ...slot } = serializeSlot(s, reservedCount, bookingOpen, windowOpen);
   return s.doctor ? { ...slot, doctor: serializePublicDoctor(s.doctor) } : slot;
 }
 
@@ -501,6 +508,7 @@ export function serializeAppointment(a: AppointmentWithRelations) {
     id: Number(a.id),
     reference: a.reference,
     serial_number: a.serialNumber,
+    consultation_time_12h: a.consultationTime ? timeTo12h(a.consultationTime) : null,
     slot_id: Number(a.slotId),
     patient_id: a.patientId ? Number(a.patientId) : null,
     patient_name: patientName,

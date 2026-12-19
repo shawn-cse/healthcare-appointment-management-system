@@ -231,6 +231,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
 
       setSessions((m.doctor_profile?.weekly || []).filter((w) => w.active).map((w) => ({
         id: w.id, weekday: w.weekday, start_time: w.start_time.slice(0, 5), end_time: w.end_time.slice(0, 5),
+        booking_mode: w.booking_mode ?? 'default',
         minutes_per_patient: w.minutes_per_patient ?? null,
         capacity: w.minutes_per_patient ? w.capacity ?? 30 : 30,
       })));
@@ -366,7 +367,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       showToast('Enter a start and a later end time for each session.', 'error');
       return;
     }
-    if (role === 'doctor' && sessions.some((session) => session.minutes_per_patient !== null
+    if (role === 'doctor' && sessions.some((session) => session.booking_mode === 'limited' && session.minutes_per_patient !== null
       && sessionLength(session.start_time, session.end_time) < session.capacity * session.minutes_per_patient)) {
       showToast('Extend the session or adjust the patient plan before saving.', 'error');
       return;

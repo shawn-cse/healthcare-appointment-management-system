@@ -54,7 +54,7 @@ function TodayQueue({ date, todayAppointments }: { date: string; todayAppointmen
                       </td>
                       <td>
                         <span>{a.doctor.name}</span>
-                        <small className="table-sub">{a.slot.start_time_12h}</small>
+                        <small className="table-sub">{a.consultation_time_12h ?? a.slot.start_time_12h}</small>
                       </td>
                       <td>
                         <StatusPill status={a.payment_status} label={a.payment_status_display} />
@@ -246,7 +246,7 @@ export default function DashboardPage() {
                       <div className="appointment-main">
                         <strong>{a.doctor.full_doctor_title || `Dr. ${a.doctor.name}`}</strong>
                         <span>
-                          {a.doctor.department?.name || 'Consultation'} · {a.slot.start_time_12h}
+                          {a.doctor.department?.name || 'Consultation'} · {a.consultation_time_12h ?? a.slot.start_time_12h}
                         </span>
                         <small>
                           {a.reference} · {a.doctor.active_room ? `Room ${a.doctor.active_room}` : 'Room TBA'}
@@ -537,7 +537,7 @@ export default function DashboardPage() {
                 {todayAppointments.map((appointment) => (
                   <li key={appointment.id}>
                     <Link className="reception-queue-row" to={`/appointments/${appointment.id}`} aria-label={`Open appointment for ${appointment.patient_name}, ${appointment.reference}`}>
-                      <time className="reception-time">{appointment.slot.start_time_12h}</time>
+                      <time className="reception-time">{appointment.consultation_time_12h ?? appointment.slot.start_time_12h}</time>
                       <span className="reception-person"><strong>{appointment.patient_name}</strong><small>{appointment.reference}{appointment.serial_number ? ` · Queue #${appointment.serial_number}` : ''}</small></span>
                       <span className="reception-doctor"><strong>{appointment.doctor.full_doctor_title || appointment.doctor.name}</strong><small>{appointment.doctor.department?.name}</small></span>
                       <span className="reception-tags">

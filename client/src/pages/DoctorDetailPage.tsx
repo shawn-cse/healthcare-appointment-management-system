@@ -17,10 +17,12 @@ export default function DoctorDetailPage({ focusBooking = false }: { focusBookin
   const result = useDoctorCatalog(identifier);
   const doctor = result?.data?.doctor;
   const weeklySchedules = result?.data?.weekly_schedules ?? [];
-  const slots = result?.data?.upcoming_slots.filter((slot) => slot.booking_open) ?? [];
+  const slots = result?.data?.upcoming_slots.filter((slot) =>
+    slot.booking_open || (slot.visible_remaining === 0 && slot.booking_window_open)) ?? [];
   const dates = [...new Set(slots.map((slot) => slot.date))];
   const requestedDate = params.get('date');
-  const selectedDate = requestedDate && dates.includes(requestedDate) ? requestedDate : dates[0] ?? '';
+  const selectedDate = requestedDate && dates.includes(requestedDate)
+    ? requestedDate : slots.find((slot) => slot.booking_open)?.date ?? dates[0] ?? '';
 
   const canBookAtReception = user?.role === 'admin' || user?.role === 'receptionist';
   const checkoutAvailable = Boolean(
@@ -227,22 +229,28 @@ export default function DoctorDetailPage({ focusBooking = false }: { focusBookin
             <div className="unified-slots-wrap">
               <span className="unified-slots-label">Available Time Slots</span>
               <ul className="unified-slots-grid" aria-label="Available consultation times">
-                {dateSlots.map((slot) => (
-                  <li key={slot.id}>
-                    <Link className="unified-slot-btn" to={bookingUrl(slot.id)} state={{ returnTo }}>
-                      <span className="unified-slot-time">
-                        <Icon id="ic-clock" />
-                        <span>
-                          {slot.start_time_12h}–{slot.end_time_12h}
-                          {slot.visible_remaining !== undefined && <small className="slot-remaining">{slot.visible_remaining} {slot.visible_remaining === 1 ? 'place' : 'places'} remaining</small>}
-                        </span>
-                      </span>
-                      <span className="unified-slot-cta">
-                        Book Slot <Icon id="ic-arrow" />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
+                {dateSlots.map((slot) => {
+                  const time = <span className="unified-slot-time">
+                    <Icon id="ic-clock" />
+                    <span>
+                      {slot.start_time_12h}–{slot.end_time_12h}
+                      {slot.visible_remaining !== undefined && <small className="slot-remaining">
+                        {slot.visible_capacity} places · {slot.visible_booked} booked · {slot.visible_remaining} remaining
+                      </small>}
+                    </span>
+                  </span>;
+                  return <li key={slot.id}>
+                    {slot.booking_open ? (
+                      <Link className="unified-slot-btn" to={bookingUrl(slot.id)} state={{ returnTo }}>
+                        {time}<span className="unified-slot-cta">Book Slot <Icon id="ic-arrow" /></span>
+                      </Link>
+                    ) : (
+                      <div className="unified-slot-btn unified-slot-full">
+                        {time}<span className="unified-slot-cta">Fully booked</span>
+                      </div>
+                    )}
+                  </li>;
+                })}
               </ul>
               {!user && (
                 <p className="unified-booking-note">

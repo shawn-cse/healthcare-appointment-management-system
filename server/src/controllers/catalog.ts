@@ -11,8 +11,8 @@ import {
   findDoctorUserIdsByUsernameVariantsCI,
 } from '../utils/sqlite.js';
 import { doctorAllowed, managedDoctorIds } from '../services/access.js';
-import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, followupEligible, materializeWeekly, syncWeeklySlots, validateSlotForBooking } from '../services/appointments.js';
-import { patientPlanFromInput, validatePatientPlan } from '../services/sessionPlanning.js';
+import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, followupEligible, materializeWeekly, slotBookingStats, syncWeeklySlots, validateSlotForBooking } from '../services/appointments.js';
+import { patientPlanFromInput, sessionAvailability, validatePatientPlan } from '../services/sessionPlanning.js';
 import { logAudit } from '../services/audit.js';
 import { gatewayHttpsReady } from '../services/gateway.js';
 import {
@@ -263,42 +263,28 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
 
   const today = localTodayDate();
   const until = addDaysDate(today, horizon);
-  const now = new Date();
-
   const slots = await prisma.appointmentSlot.findMany({
     where: {
       doctorId: doc.id,
       date: { gte: today, lte: until },
       isOpen: true,
     },
-    include: { template: { select: { minutesPerPatient: true } } },
+    include: slotBookingStats,
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
   });
 
-  const slotIds = slots.map((s) => s.id);
-  const activeCounts = slotIds.length
-    ? await prisma.appointment.groupBy({
-        by: ['slotId'],
-        where: { slotId: { in: slotIds }, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
-        _count: { _all: true },
-      })
-    : [];
-  const countMap = new Map<bigint, number>();
-  for (const row of activeCounts) {
-    countMap.set(row.slotId, row._count._all);
-  }
-
   const upcomingSlots = slots.map((s) => {
-    const reserved = countMap.get(s.id) || 0;
-    const remaining = Math.max(0, s.capacity - reserved);
-    const bookingOpen = remaining > 0 && allowsBooking({ ...s, doctor: doc }, isStaff);
+    const reserved = s._count.appointments;
+    const remaining = sessionAvailability(s, reserved, s.appointments).remaining;
+    const windowOpen = allowsBooking({ ...s, doctor: doc }, isStaff);
+    const bookingOpen = remaining !== 0 && windowOpen;
 
     return {
       raw: s,
       reserved,
       remaining,
       bookingOpen,
-      serialized: isStaff ? serializeSlot(s, reserved, bookingOpen) : serializePublicSlot(s, reserved, bookingOpen),
+      serialized: isStaff ? serializeSlot(s, reserved, bookingOpen, windowOpen) : serializePublicSlot(s, reserved, bookingOpen, windowOpen),
     };
   });
 
@@ -316,7 +302,7 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
           (u) =>
             pythonWeekday(u.raw.date) === w.weekday &&
             timeToHm(u.raw.startTime) === timeToHm(w.startTime) &&
-            u.remaining > 0
+            u.remaining !== 0
         );
       }
       return {
@@ -341,16 +327,13 @@ export async function getSlotDetail(req: Request, res: Response): Promise<void> 
   const slotId = BigInt(req.params.id);
   const slot = await prisma.appointmentSlot.findUnique({
     where: { id: slotId },
-    include: { doctor: { include: doctorInclude }, template: { select: { minutesPerPatient: true } } },
+    include: { doctor: { include: doctorInclude }, ...slotBookingStats },
   });
   if (!slot || !allowsBooking(slot, req.user!.role !== 'patient')) throw new HttpError(404, 'Consultation slot not found.');
   if (req.user!.role !== 'patient' && !(await doctorAllowed(req.user!, slot.doctor))) throw new HttpError(404, 'Consultation slot not found.');
 
-  const reserved = await prisma.appointment.count({
-    where: { slotId: slot.id, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
-  });
-
-  if (reserved >= slot.capacity) throw new HttpError(409, 'This consultation is fully booked.');
+  const reserved = slot._count.appointments;
+  if (sessionAvailability(slot, reserved, slot.appointments).remaining === 0) throw new HttpError(409, 'This consultation is fully booked.');
   const eligible: string[] = ['first'];
   if (req.user!.role === 'patient') {
     const options = { patient: req.user!, appointmentDate: slot.date };
@@ -394,23 +377,15 @@ export async function staffSlotsApi(req: Request, res: Response): Promise<void> 
 
   const slots = await prisma.appointmentSlot.findMany({
     where: { doctorId, date: day, isOpen: true },
+    include: slotBookingStats,
     orderBy: { startTime: 'asc' },
   });
-  const now = new Date();
   const out = [];
   for (const s of slots) {
     if (!allowsBooking({ ...s, doctor }, true)) continue;
-    const reserved = await prisma.appointment.count({
-      where: { slotId: s.id, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
-    });
-    const remaining = Math.max(0, s.capacity - reserved);
-    if (remaining <= 0) continue;
-    out.push({
-      id: Number(s.id),
-      label: `${timeTo12h(s.startTime)} – ${timeTo12h(s.endTime)}`,
-      remaining,
-      capacity: s.capacity,
-    });
+    const serialized = serializeSlot(s, s._count.appointments);
+    if (serialized.is_full) continue;
+    out.push(serialized);
   }
   res.json({ slots: out });
 }
@@ -425,7 +400,7 @@ export async function openSlots(req: Request, res: Response): Promise<void> {
 
   const slots = await prisma.appointmentSlot.findMany({
     where,
-    include: { doctor: { include: doctorInclude }, template: { select: { minutesPerPatient: true } } },
+    include: { doctor: { include: doctorInclude }, ...slotBookingStats },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     take: 300,
   });
@@ -433,11 +408,9 @@ export async function openSlots(req: Request, res: Response): Promise<void> {
   const out = [];
   for (const s of slots) {
     if (!allowsBooking(s)) continue;
-    const reserved = await prisma.appointment.count({
-      where: { slotId: s.id, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
-    });
-    if (reserved >= s.capacity) continue;
-    out.push(serializePublicSlot(s, reserved));
+    const serialized = serializePublicSlot(s, s._count.appointments);
+    if (serialized.is_full) continue;
+    out.push(serialized);
   }
   res.json({ slots: out });
 }
@@ -754,7 +727,7 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
     const existing = weeklyId ? await tx.weeklyAvailability.findFirst({ where: { id: weeklyId, doctorId } }) : null;
     if (weeklyId && !existing) throw new HttpError(404, 'Weekly schedule pattern not found.');
     const plan = validatePatientPlan(startTime, endTime,
-      patientPlanFromInput(req.body ?? {}, existing ?? { minutesPerPatient: null, capacity: 1 }));
+      patientPlanFromInput(req.body ?? {}, existing ?? { minutesPerPatient: null, capacity: 1, unlimited: false }));
     const conflict = await tx.weeklyAvailability.findFirst({ where: { doctorId, weekday, active: true, startTime: { lt: endTime }, endTime: { gt: startTime }, ...(weeklyId ? { id: { not: weeklyId } } : {}) } });
     if (conflict) throw new HttpError(409, 'This period overlaps another consultation period for the doctor.');
     await assertNoRoomWeeklyConflict(tx, {
@@ -768,7 +741,8 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
       : await tx.weeklyAvailability.create({ data: { doctorId, ...values } });
     if (existing && (
       existing.weekday !== weekday || +existing.startTime !== +startTime || +existing.endTime !== +endTime ||
-      existing.capacity !== plan.capacity || existing.minutesPerPatient !== plan.minutesPerPatient || !existing.active
+      existing.capacity !== plan.capacity || existing.minutesPerPatient !== plan.minutesPerPatient ||
+      existing.unlimited !== plan.unlimited || !existing.active
     )) await syncWeeklySlots(tx, saved, currentDoctor.maxPatientsPerSession);
 
     const published = await materializeWeekly(currentDoctor, bookingHorizonDays(currentDoctor), tx);
@@ -983,6 +957,8 @@ export async function copySlots(req: Request, res: Response): Promise<void> {
           startTime: s.startTime,
           endTime: s.endTime,
           capacity: s.capacity,
+          unlimited: s.unlimited,
+          minutesPerPatient: s.minutesPerPatient,
           isOpen: s.isOpen,
         },
       });

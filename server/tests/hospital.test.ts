@@ -1101,6 +1101,67 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     expect(preserved.slot.endTime).toEqual(slot.endTime);
   });
 
+  it('assigns exact intervals to patient and desk bookings while unlimited sessions keep queue-only bookings', async () => {
+    const doctorId = String(docProfile.id);
+    const endpoint = `/api/catalog/schedules/weekly/${doctorId}`;
+    const limited = { weekday: 5, start_time: '09:00', end_time: '09:15', booking_mode: 'limited', capacity: 3, minutes_per_patient: 5 };
+    const created = await request(app).post(endpoint).set('Authorization', `Bearer ${doctorToken}`).send(limited).expect(201);
+    const ruleId = created.body.weekly.id;
+    const session = await prisma.appointmentSlot.findFirstOrThrow({
+      where: { templateId: BigInt(ruleId), date: { gte: addDaysDate(localTodayDate(), 2) } }, orderBy: { date: 'asc' },
+    });
+    const slot = String(session.id);
+    const day = dateToIso(session.date);
+    const bookPatient = (token: string) => request(app).post('/api/appointments')
+      .set('Authorization', `Bearer ${token}`).send({ slot_id: slot });
+    const bookAtDesk = (phone: string) => request(app).post('/api/appointments').set('Authorization', `Bearer ${receptionToken}`)
+      .send({ slot_id: slot, name: 'Desk patient', phone, age: 35, gender: 'other', payment_method: 'cash' });
+    const publicSlot = async () => (await request(app).get(`/api/catalog/doctors/${doctorId}`).expect(200))
+      .body.upcoming_slots.find((item: { id: number }) => item.id === Number(session.id));
+
+    const first = (await bookPatient(patientToken).expect(201)).body.appointment;
+    expect(first).toMatchObject({ serial_number: 1, consultation_time_12h: '9:00 AM' });
+    const deskOptions = await request(app).get(`/api/catalog/slots-api?doctor=${doctorId}&date=${day}`)
+      .set('Authorization', `Bearer ${receptionToken}`).expect(200);
+    expect(deskOptions.body.slots.find((item: { id: number }) => item.id === Number(session.id)))
+      .toMatchObject({ visible_capacity: 3, visible_booked: 1, visible_remaining: 2, next_consultation_time_12h: '9:05 AM' });
+    const [second, third] = await Promise.all([bookAtDesk('01740000001').expect(201), bookPatient(otherPatientToken).expect(201)]);
+    const visits = [second.body.appointment, third.body.appointment].sort((a, b) => a.serial_number - b.serial_number);
+    expect(visits.map((visit) => [visit.serial_number, visit.consultation_time_12h]))
+      .toEqual([[2, '9:05 AM'], [3, '9:10 AM']]);
+    expect(await publicSlot()).toMatchObject({ visible_capacity: 3, visible_booked: 3, visible_remaining: 0, booking_window_open: true, is_full: true });
+    await bookAtDesk('01740000002').expect(400);
+
+    await request(app).post(`/api/appointments/${first.id}/cancel`).set('Authorization', `Bearer ${adminToken}`)
+      .send({ actor_type: 'doctor', reason: 'Release the first interval' }).expect(200);
+    const replacement = (await bookAtDesk('01740000002').expect(201)).body.appointment;
+    expect(replacement).toMatchObject({ serial_number: 1, consultation_time_12h: '9:00 AM' });
+    await request(app).put(`${endpoint}/${ruleId}`).set('Authorization', `Bearer ${doctorToken}`)
+      .send({ ...limited, end_time: '09:20', capacity: 4 }).expect(200);
+    expect(await publicSlot()).toMatchObject({ visible_remaining: 1, next_consultation_time_12h: '9:15 AM' });
+    expect((await bookAtDesk('01740000003').expect(201)).body.appointment)
+      .toMatchObject({ serial_number: 4, consultation_time_12h: '9:15 AM' });
+    const admin = await request(app).get(`/api/staff/${doctorUser.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const rules = admin.body.member.doctor_profile.weekly as Array<{ id: number }>;
+    await request(app).put(`/api/staff/${doctorUser.id}`).set('Authorization', `Bearer ${adminToken}`)
+      .send({ schedule_rules: rules.map((rule) => rule.id === ruleId ? { ...rule, booking_mode: 'unlimited' } : rule) }).expect(200);
+    const unlimited = await publicSlot();
+    expect(unlimited).toMatchObject({ booking_open: true, is_full: false });
+    expect(unlimited.visible_capacity).toBeUndefined();
+    expect(unlimited.visible_booked).toBeUndefined();
+    expect(unlimited.visible_remaining).toBeUndefined();
+    expect((await bookAtDesk('01740000004').expect(201)).body.appointment)
+      .toMatchObject({ serial_number: 5, consultation_time_12h: null });
+    const preserved = await request(app).get(`/api/appointments/${visits[1].id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(preserved.body.appointment.consultation_time_12h).toBe('9:10 AM');
+    const later = await prisma.appointmentSlot.findFirstOrThrow({
+      where: { templateId: BigInt(ruleId), date: { gt: session.date }, unlimited: true },
+    });
+    const rescheduled = await request(app).put(`/api/appointments/${replacement.id}/reschedule`).set('Authorization', `Bearer ${adminToken}`)
+      .send({ slot_id: String(later.id) }).expect(200);
+    expect(rescheduled.body.appointment).toMatchObject({ consultation_time_12h: null, serial_number: 1 });
+  });
+
   it('stores refund review notes and documents with assigned staff access', async () => {
     const appt = await createAppointment({ actor: patientUser, slotId: slotOneId, patientId: patientUser.id });
     await recordCashPayment(appt.id, receptionUser);

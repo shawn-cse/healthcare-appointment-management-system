@@ -16,12 +16,14 @@ import {
   createAppointment,
   feeFor,
   recordCashPayment,
+  reserveSessionPosition,
   round2,
   validateSlotForBooking,
 } from '../services/appointments.js';
 import { logAudit } from '../services/audit.js';
 import { gatewayHttpsReady, initializeGatewayPayment, reconcileGatewayCheckout, verifyGatewayCallback } from '../services/gateway.js';
 import { serializeAppointment, serializeDoctor, userDisplayName } from '../services/serialize.js';
+import { appointmentStart } from '../services/sessionPlanning.js';
 import { addDaysDate, localStartUtc, localTodayDate, parseIsoDate } from '../utils/dateTime.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
 
@@ -230,7 +232,7 @@ export async function getAppointment(req: Request, res: Response): Promise<void>
   res.json({
     appointment: serializeAppointment(appt),
     gateway_enabled: gatewayHttpsReady(),
-    consultation_started: localStartUtc(appt.slot.date, appt.slot.startTime) <= new Date(),
+    consultation_started: appointmentStart(appt) <= new Date(),
     linked_candidate: linkedCandidate,
     patient_access: req.user!.role === 'admin' && appt.patient ? { is_active: appt.patient.isActive, login_allowed: appt.patient.loginAllowed } : null,
     operational_requests: ['admin', 'receptionist', 'doctor'].includes(req.user!.role) ? (await prisma.complaint.findMany({ where: {
@@ -472,15 +474,20 @@ export async function rescheduleAppointment(req: Request, res: Response): Promis
     validateSlotForBooking(slot, true);
     const duplicates = await tx.appointment.count({ where: { id: { not: id }, guestPhone: appt.guestPhone, status: { in: ACTIVE_APPOINTMENT_STATUSES }, slot: { date: slot.date, startTime: slot.startTime } } });
     if (duplicates) throw new HttpError(409, 'The patient already has a booking at this time.');
-    const active = await tx.appointment.count({ where: { slotId: target, status: { in: ACTIVE_APPOINTMENT_STATUSES } } });
-    const existingSerial = await tx.appointment.aggregate({ where: { slotId: target }, _max: { serialNumber: true } });
-    if (active >= slot.capacity) throw new HttpError(409, 'This consultation time is full.');
+    const position = await reserveSessionPosition(tx, slot);
+    if (position.consultationTime) {
+      const concurrentVisit = await tx.appointment.count({ where: {
+        id: { not: id }, guestPhone: appt.guestPhone, status: { in: ACTIVE_APPOINTMENT_STATUSES }, slot: { date: slot.date },
+        OR: [{ consultationTime: position.consultationTime }, { consultationTime: null, slot: { startTime: position.consultationTime } }],
+      } });
+      if (concurrentVisit) throw new HttpError(409, 'The patient already has a booking at this time.');
+    }
     const start = localStartUtc(slot.date, slot.startTime);
     const due = appt.paymentStatus === 'unpaid' && appt.paymentDueAt
       ? new Date(appt.paymentDeadlineHours == null ? Math.min(+appt.paymentDueAt, +start) : +start - appt.paymentDeadlineHours * 3_600_000)
       : appt.paymentDueAt;
     if (appt.paymentStatus === 'unpaid' && due && due <= new Date()) throw new HttpError(400, 'The payment deadline would already have passed.');
-    await tx.appointment.update({ where: { id }, data: { slotId: target, serialNumber: (existingSerial._max.serialNumber ?? 0) + 1, paymentDueAt: due } });
+    await tx.appointment.update({ where: { id }, data: { slotId: target, ...position, paymentDueAt: due } });
     await tx.complaint.updateMany({ where: { appointmentId: id, category: 'reschedule', status: 'approved' }, data: { status: 'resolved', updatedById: actor.id } });
     await logAudit(actor, 'appointment.rescheduled', appt.reference, `Slot ${appt.slotId} → ${target}`, tx);
   }));

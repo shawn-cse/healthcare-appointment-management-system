@@ -50,7 +50,7 @@ export default function SchedulePage() {
           { heading: 'Patient capacity', value: (p) => p.minutes_per_patient ? p.capacity ?? 0 : 0,
             cell: (p) => p.minutes_per_patient && p.capacity
               ? <>{p.capacity} patients · {p.minutes_per_patient} min each<br /><small>{formatMinutes(p.capacity * p.minutes_per_patient)} required</small></>
-              : 'Unconfigured' },
+              : p.booking_mode === 'unlimited' ? 'Unlimited' : 'Default schedule' },
           ...(schedule.can_edit && schedule.doctor ? [{ heading: 'Actions', value: (_: WeeklyAvailability) => '', cell: (p: WeeklyAvailability) =>
             <div className="consultation-times"><Link className="button button-small button-outline" to={`/schedules/weekly/${schedule.doctor!.id}/${p.id}`}>Edit</Link>
               <button type="button" className="button button-small button-outline" onClick={() => void remove(p)}>Remove</button></div> }] : []),

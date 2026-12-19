@@ -2,9 +2,10 @@ import type { Prisma, User } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
-import { ACTIVE_APPOINTMENT_STATUSES, validateSlotForBooking } from './appointments.js';
+import { slotBookingStats, validateSlotForBooking } from './appointments.js';
 import type { AssistantTool } from './assistantModel.js';
-import { dateToIso, localStartUtc, localTodayDate, parseIsoDate, parseTimeStr, timeTo12h } from '../utils/dateTime.js';
+import { appointmentStart, sessionAvailability } from './sessionPlanning.js';
+import { dateToIso, localTodayDate, parseIsoDate, parseTimeStr, timeTo12h } from '../utils/dateTime.js';
 
 type Localize = (en: string, bn: string) => string;
 export const localize = (language: 'en' | 'bn'): Localize => (en, bn) => language === 'bn' ? bn : en;
@@ -146,9 +147,8 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
   const slots = await prisma.appointmentSlot.findMany({
     where: { doctorId: { in: doctors.map(({ id }) => id) }, isOpen: true, date: date || { gte: today }, ...(time ? { startTime: { lte: time }, endTime: { gt: time } } : {}) },
     include: {
-      template: { select: { minutesPerPatient: true } },
       doctor: { include: { user: { select: { ...doctorNameFields, isActive: true } }, department: { select: { isActive: true } }, chamber: { select: { isActive: true, roomNumber: true } } } },
-      _count: { select: { appointments: { where: { status: { in: ACTIVE_APPOINTMENT_STATUSES } } } } },
+      ...slotBookingStats,
     },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
     take: 210,
@@ -159,14 +159,14 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
       if (error instanceof HttpError) continue;
       throw error;
     }
-    const remaining = slot.capacity - slot._count.appointments;
-    if (remaining <= 0) continue;
+    const { remaining } = sessionAvailability(slot, slot._count.appointments, slot.appointments);
+    if (remaining === 0) continue;
     const id = String(slot.id);
     const name = assistantDoctorName(slot.doctor);
     cards.push({
       title: name, doctor: name,
       lines: [`${dateToIso(slot.date)} · ${timeTo12h(slot.startTime)}–${timeTo12h(slot.endTime)}`,
-        [slot.template?.minutesPerPatient != null ? t(`${remaining} available`, `${remaining}টি খালি`) : '', slot.doctor.chamber?.roomNumber].filter(Boolean).join(' · ')].filter(Boolean),
+        [slot.minutesPerPatient !== null && remaining !== null ? t(`${remaining} available`, `${remaining}টি খালি`) : '', slot.doctor.chamber?.roomNumber].filter(Boolean).join(' · ')].filter(Boolean),
       ...(signedIn ? { slot: id } : { href: `/login/patient?next=${encodeURIComponent(`/book/${id}`)}` }),
     });
     if (cards.length === 5) break;
@@ -221,7 +221,7 @@ async function patientAnswer(plan: AssistantTool, user: User | undefined, t: Loc
     where, take: 5,
     orderBy: [{ slot: { date: recent ? 'asc' : 'desc' } }, { slot: { startTime: recent ? 'asc' : 'desc' } }],
     select: {
-      id: true, reference: true, status: true, paymentStatus: true, fee: true, serialNumber: true, paymentDueAt: true,
+      id: true, reference: true, status: true, paymentStatus: true, fee: true, serialNumber: true, paymentDueAt: true, consultationTime: true,
       refund: { select: { status: true, amount: true } },
       slot: { select: { date: true, startTime: true, doctor: { select: { titlePrefix: true, user: { select: doctorNameFields } } } } },
     },
@@ -234,10 +234,10 @@ async function patientAnswer(plan: AssistantTool, user: User | undefined, t: Loc
         : t('I found no matching records in your account.', 'আপনার অ্যাকাউন্টে মিল আছে এমন তথ্য পাইনি।'),
     cards: items.map((item) => ({
       title: `${item.reference} · ${assistantDoctorName(item.slot.doctor)}`, href: `/appointments/${item.id}`,
-      ...(request && ['pending', 'confirmed'].includes(item.status) && localStartUtc(item.slot.date, item.slot.startTime) > new Date()
+      ...(request && ['pending', 'confirmed'].includes(item.status) && appointmentStart(item) > new Date()
         ? { request: { id: String(item.id), category: plan.topic === 'reschedule' ? 'reschedule' : 'cancel_appointment' } as const } : {}),
       lines: [
-        `${dateToIso(item.slot.date)} · ${timeTo12h(item.slot.startTime)} · ${status(item.status, t)}`,
+        `${dateToIso(item.slot.date)} · ${timeTo12h(item.consultationTime ?? item.slot.startTime)} · ${status(item.status, t)}`,
         t(`Queue ${item.serialNumber} · ${status(item.paymentStatus, t)} · ${taka(item.fee)}`, `সিরিয়াল ${item.serialNumber} · ${status(item.paymentStatus, t)} · ${taka(item.fee)}`),
         ...(item.refund ? [t(`Refund: ${taka(item.refund.amount)} · ${status(item.refund.status, t)}`, `ফেরত: ${taka(item.refund.amount)} · ${status(item.refund.status, t)}`)] : []),
         ...(item.paymentDueAt && item.paymentStatus === 'unpaid' && item.status === 'pending' ? [

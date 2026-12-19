@@ -177,6 +177,14 @@
   box-shadow: 0 8px 18px rgba(13, 92, 70, 0.18);
 }
 
+.unified-slot-full,
+.unified-slot-full:hover {
+  cursor: default;
+  background: #f3f5f4;
+  color: #435c50;
+  transform: none;
+}
+
 .unified-slot-time,
 .unified-slot-cta {
   display: inline-flex;

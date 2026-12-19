@@ -99,6 +99,7 @@ export interface WeeklyAvailability {
   end_time_12h: string;
   duration_minutes?: number;
   minutes_per_patient?: number | null;
+  booking_mode?: 'default' | 'unlimited' | 'limited';
   capacity?: number;
   active: boolean;
   slot?: AppointmentSlot | null;
@@ -172,14 +173,18 @@ export interface AppointmentSlot {
   start_time_12h: string;
   end_time_12h: string;
   label: string;
-  capacity?: number;
+  capacity?: number | null;
   reserved?: number;
-  remaining?: number;
+  remaining?: number | null;
   next_serial_number?: number;
   visible_remaining?: number;
+  visible_capacity?: number;
+  visible_booked?: number;
+  next_consultation_time_12h?: string | null;
   is_full: boolean;
   is_open: boolean;
   booking_open?: boolean;
+  booking_window_open?: boolean;
   doctor?: Doctor;
 }
 
@@ -233,6 +238,7 @@ export interface Appointment {
   id: number;
   reference: string;
   serial_number: number;
+  consultation_time_12h: string | null;
   slot_id: number;
   patient_id: number | null;
   patient_name: string;

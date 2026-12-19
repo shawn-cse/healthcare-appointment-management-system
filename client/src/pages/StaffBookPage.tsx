@@ -11,8 +11,8 @@ import DoctorsPage from './DoctorsPage.tsx';
 interface SlotOption {
   id: number;
   label: string;
-  remaining: number;
-  capacity: number;
+  visible_remaining?: number;
+  next_consultation_time_12h?: string | null;
 }
 
 interface MatchedPatient {
@@ -325,7 +325,7 @@ export default function StaffBookPage() {
                         </option>,
                         ...slots.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.label}
+                            {s.label}{s.next_consultation_time_12h ? ` · Next ${s.next_consultation_time_12h} · ${s.visible_remaining} remaining` : ''}
                           </option>
                         )),
                       ]

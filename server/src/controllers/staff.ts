@@ -95,8 +95,8 @@ function parseScheduleInputs(body: Record<string, unknown>): ParsedScheduleInput
       }
       const id = item.id != null && /^\d+$/.test(String(item.id)) ? BigInt(String(item.id)) : undefined;
       if (id && rules.some((rule) => rule.id === id)) throw new HttpError(400, 'Each consultation period can be edited only once.');
-      const patientPlan = item.minutes_per_patient === undefined ? undefined
-        : validatePatientPlan(st, et, patientPlanFromInput(item, { capacity: cap, minutesPerPatient: null }));
+      const patientPlan = item.minutes_per_patient === undefined && item.booking_mode === undefined ? undefined
+        : validatePatientPlan(st, et, patientPlanFromInput(item, { capacity: cap, minutesPerPatient: null, unlimited: false }));
       rules.push({ id, weekday: wd, startTime: st, endTime: et, durationMinutes: dur, capacity: cap, patientPlan });
     }
     const dayNums = Array.from(new Set(rules.map((r) => r.weekday))).sort((a, b) => a - b);
@@ -697,9 +697,10 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
             matched.add(current.id);
             const plan = validatePatientPlan(rule.startTime, rule.endTime, rule.patientPlan
               ? { capacity: rule.patientPlan.minutesPerPatient === null ? current.capacity : rule.patientPlan.capacity,
-                  minutesPerPatient: rule.patientPlan.minutesPerPatient }
+                  minutesPerPatient: rule.patientPlan.minutesPerPatient, unlimited: rule.patientPlan.unlimited }
               : current);
-            if (key(current) === key(rule) && current.capacity === plan.capacity && current.minutesPerPatient === plan.minutesPerPatient) continue;
+            if (key(current) === key(rule) && current.capacity === plan.capacity &&
+                current.minutesPerPatient === plan.minutesPerPatient && current.unlimited === plan.unlimited) continue;
             const saved = await tx.weeklyAvailability.update({
               where: { id: current.id },
               data: { weekday: rule.weekday, startTime: rule.startTime, endTime: rule.endTime, ...plan },

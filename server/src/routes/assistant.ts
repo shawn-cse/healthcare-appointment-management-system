@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { prisma } from '../config/db.js';
 import { authenticate, optionalAuth, requireRoles } from '../middleware/auth.js';
 import { asyncHandler, HttpError } from '../middleware/error.js';
-import { acceptsPayment, ACTIVE_APPOINTMENT_STATUSES, createAppointment, feeFor, validateSlotForBooking, type CreateAppointmentInput } from '../services/appointments.js';
+import { acceptsPayment, createAppointment, feeFor, slotBookingStats, validateSlotForBooking, type CreateAppointmentInput } from '../services/appointments.js';
 import { assistantDoctorName, runAssistantLookup } from '../services/assistantLookup.js';
 import { chatSchema, planAssistantLookup } from '../services/assistantModel.js';
 import { gatewayHttpsReady } from '../services/gateway.js';
+import { sessionAvailability } from '../services/sessionPlanning.js';
 import { dateToIso, timeTo12h, timeToHm } from '../utils/dateTime.js';
 
 const router = Router();
@@ -55,7 +56,7 @@ const bookingSchema = z.object({
   visit: z.enum(['first', 'followup', 'report']),
   payment: z.enum(['cash', 'online']),
 }).strict();
-type BookingReceipt = { id: string; reference: string; status: string };
+type BookingReceipt = { id: string; reference: string; status: string; consultation_time_12h: string | null };
 interface Review {
   userId: bigint;
   version: number;
@@ -77,12 +78,13 @@ router.post('/bookings/review', authenticate, requireRoles('patient'), requestsP
     where: { id: slotId },
     include: {
       doctor: { include: { user: { select: { firstName: true, lastName: true, username: true, isActive: true } }, department: true, chamber: true } },
-      _count: { select: { appointments: { where: { status: { in: ACTIVE_APPOINTMENT_STATUSES } } } } },
+      ...slotBookingStats,
     },
   });
   if (!slot) throw new HttpError(404, 'Consultation session not found.');
   validateSlotForBooking(slot);
-  if (slot._count.appointments >= slot.capacity) throw new HttpError(409, 'This consultation session is full.');
+  const available = sessionAvailability(slot, slot._count.appointments, slot.appointments);
+  if (available.remaining === 0) throw new HttpError(409, 'This consultation session is full.');
   if (!acceptsPayment(slot.doctor.acceptedPaymentMethods, booking.payment) || (booking.payment === 'online' && !gatewayHttpsReady())) {
     throw new HttpError(400, 'Select an available payment method.');
   }
@@ -98,9 +100,13 @@ router.post('/bookings/review', authenticate, requireRoles('patient'), requestsP
     terms: {
       fee, doctorId: slot.doctorId, date, start: timeToHm(slot.startTime), end: timeToHm(slot.endTime),
       paymentPolicy: slot.doctor.paymentPolicy, paymentDeadlineHours: slot.doctor.paymentDeadlineHours,
+      consultationTime: available.next ? timeToHm(available.next.consultationTime) : null,
     },
   });
-  res.json({ token, doctor: assistantDoctorName(slot.doctor), date, start: timeTo12h(slot.startTime), end: timeTo12h(slot.endTime), fee });
+  res.json({
+    token, doctor: assistantDoctorName(slot.doctor), date, start: timeTo12h(slot.startTime), end: timeTo12h(slot.endTime), fee,
+    consultation_time_12h: available.next ? timeTo12h(available.next.consultationTime) : null,
+  });
 }));
 
 router.post('/bookings/confirm', authenticate, requireRoles('patient'), requestsPerMinute, asyncHandler(async (req, res) => {
@@ -114,7 +120,10 @@ router.post('/bookings/confirm', authenticate, requireRoles('patient'), requests
     if (review.payment === 'online' && !gatewayHttpsReady()) throw new HttpError(409, 'Online payment is temporarily unavailable.');
     review.result = createAppointment({
       actor: user, slotId: review.slotId, visitType: review.visit, paymentMethod: review.payment, reviewedTerms: review.terms,
-    }).then((booking) => ({ id: String(booking.id), reference: booking.reference, status: booking.status }))
+    }).then((booking) => ({
+      id: String(booking.id), reference: booking.reference, status: booking.status,
+      consultation_time_12h: booking.consultationTime ? timeTo12h(booking.consultationTime) : null,
+    }))
       .catch((error: unknown) => {
         reviews.delete(token);
         throw error;

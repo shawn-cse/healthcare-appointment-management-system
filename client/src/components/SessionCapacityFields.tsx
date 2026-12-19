@@ -1,11 +1,12 @@
 import { useId } from 'react';
 
 export interface SessionCapacity {
+  booking_mode: 'default' | 'unlimited' | 'limited';
   minutes_per_patient: number | null;
   capacity: number;
 }
 
-export const defaultSessionCapacity: SessionCapacity = { minutes_per_patient: 5, capacity: 30 };
+export const defaultSessionCapacity: SessionCapacity = { booking_mode: 'default', minutes_per_patient: null, capacity: 30 };
 
 export function sessionLength(start: string, end: string) {
   const toMinutes = (value: string) => {
@@ -40,12 +41,17 @@ export function SessionCapacityFields({ value, start, end, onChange, onExtend }:
   const newEnd = `${String(Math.floor(requiredEnd / 60)).padStart(2, '0')}:${String(requiredEnd % 60).padStart(2, '0')}`;
 
   return <div className="session-capacity-fields">
-    <label className="session-capacity-toggle">
-      <input type="checkbox" checked={minutes !== null}
-        onChange={(event) => onChange({ ...value, minutes_per_patient: event.target.checked ? defaultSessionCapacity.minutes_per_patient : null })} />
-      Set patient capacity and show remaining places on the booking page
+    <label className="form-group">Booking mode
+      <select className="field-control" value={value.booking_mode} onChange={(event) => {
+        const booking_mode = event.target.value as SessionCapacity['booking_mode'];
+        onChange({ ...value, booking_mode, minutes_per_patient: booking_mode === 'limited' ? value.minutes_per_patient ?? 5 : value.minutes_per_patient });
+      }}>
+        <option value="default">Default schedule</option>
+        <option value="unlimited">Unlimited patients</option>
+        <option value="limited">Limited patients with appointment times</option>
+      </select>
     </label>
-    {minutes !== null && <>
+    {value.booking_mode === 'limited' && <>
       <div className="form-grid two-col">
         <label className="form-group">Maximum patients
           <input className="field-control" type="number" min={1} max={100} step={1} required value={value.capacity || ''}

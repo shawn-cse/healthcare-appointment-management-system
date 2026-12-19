@@ -13,13 +13,24 @@ export function useDoctorCatalog(identifier: string) {
   const [result, setResult] = useState<{ identifier: string; data?: DoctorCatalog; error?: string }>();
 
   useEffect(() => {
-    const controller = new AbortController();
-    api.get<DoctorCatalog>(`/catalog/doctors/${encodeURIComponent(identifier)}`, { signal: controller.signal })
-      .then(({ data }) => setResult({ identifier, data }))
-      .catch((error) => {
-        if (!controller.signal.aborted) setResult({ identifier, error: getApiErrorMessage(error, 'Could not load the doctor.') });
-      });
-    return () => controller.abort();
+    let pending: AbortController | undefined;
+    const load = () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      api.get<DoctorCatalog>(`/catalog/doctors/${encodeURIComponent(identifier)}`, { signal: controller.signal })
+        .then(({ data }) => setResult({ identifier, data }))
+        .catch((error) => {
+          if (!controller.signal.aborted) setResult((current) => current?.identifier === identifier && current.data
+            ? current : { identifier, error: getApiErrorMessage(error, 'Could not load the doctor.') });
+        });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      pending?.abort();
+      window.removeEventListener('focus', load);
+    };
   }, [identifier]);
 
   return result?.identifier === identifier ? result : undefined;

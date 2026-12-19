@@ -211,7 +211,7 @@ export async function dashboard(req: Request, res: Response): Promise<void> {
 
   let spaces = 0;
   for (const s of todaySlots) {
-    spaces += Math.max(0, s.capacity - s.appointments.length);
+    if (!s.unlimited) spaces += Math.max(0, s.capacity - s.appointments.length);
   }
 
   const counts: Record<string, number> = {
@@ -407,7 +407,7 @@ export async function exportExcel(req: Request, res: Response): Promise<void> {
       [
         serialized.reference,
         serialized.slot.date,
-        timeToHm(ap.slot.startTime),
+        timeToHm(ap.consultationTime ?? ap.slot.startTime),
         serialized.doctor.name,
         serialized.doctor.department?.name || 'General Consultation',
         serialized.patient_name,

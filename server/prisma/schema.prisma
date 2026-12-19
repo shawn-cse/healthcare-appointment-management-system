@@ -184,6 +184,7 @@ model WeeklyAvailability {
   endTime           DateTime @map("end_time")
   durationMinutes   Int      @default(30) @map("duration_minutes")
   minutesPerPatient Int?     @map("minutes_per_patient")
+  unlimited         Boolean  @default(false)
   capacity          Int      @default(1)
   active            Boolean  @default(true)
 
@@ -195,15 +196,17 @@ model WeeklyAvailability {
 }
 
 model AppointmentSlot {
-  id         BigInt   @id @default(autoincrement())
-  doctorId   BigInt   @map("doctor_id")
-  templateId BigInt?  @map("template_id")
-  date       DateTime
-  startTime  DateTime @map("start_time")
-  endTime    DateTime @map("end_time")
-  capacity   Int      @default(1)
-  isOpen     Boolean  @default(true) @map("is_open")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id                BigInt   @id @default(autoincrement())
+  doctorId          BigInt   @map("doctor_id")
+  templateId        BigInt?  @map("template_id")
+  date              DateTime
+  startTime         DateTime @map("start_time")
+  endTime           DateTime @map("end_time")
+  capacity          Int      @default(1)
+  unlimited         Boolean  @default(false)
+  minutesPerPatient Int?     @map("minutes_per_patient")
+  isOpen            Boolean  @default(true) @map("is_open")
+  createdAt         DateTime @default(now()) @map("created_at")
 
   doctor       DoctorProfile       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   template     WeeklyAvailability? @relation(fields: [templateId], references: [id], onDelete: SetNull)
@@ -220,6 +223,8 @@ model Appointment {
   id                     BigInt    @id @default(autoincrement())
   reference              String    @unique
   serialNumber           Int       @default(1) @map("serial_number")
+  consultationTime       DateTime? @map("consultation_time")
+  consultationMinutes    Int?      @map("consultation_minutes")
   slotId                 BigInt    @map("slot_id")
   patientId              BigInt?   @map("patient_id")
   guestName              String    @map("guest_name")

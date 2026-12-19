@@ -19,6 +19,8 @@ interface DetailResponse {
   linked_candidate: { id: number; display_name: string } | null;
 }
 
+type RescheduleSlot = { id: number; label: string; next_consultation_time_12h?: string | null };
+
 export default function AppointmentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -41,7 +43,7 @@ export default function AppointmentDetailPage() {
   const [busy, setBusy] = useState(false);
   const [newDate, setNewDate] = useState('');
   const [newSlot, setNewSlot] = useState('');
-  const [rescheduleSlots, setRescheduleSlots] = useState<Array<{ id: number; label: string }>>([]);
+  const [rescheduleSlots, setRescheduleSlots] = useState<RescheduleSlot[]>([]);
 
   // Cancel modal
   const [cancelModal, setCancelModal] = useState(false);
@@ -74,7 +76,7 @@ export default function AppointmentDetailPage() {
     setNewSlot('');
     setRescheduleSlots([]);
     if (!newDate || !data?.appointment.doctor.id) return;
-    api.get<{ slots: Array<{ id: number; label: string }> }>('/catalog/slots-api', { params: { doctor: data.appointment.doctor.id, date: newDate } })
+    api.get<{ slots: RescheduleSlot[] }>('/catalog/slots-api', { params: { doctor: data.appointment.doctor.id, date: newDate } })
       .then(({ data }) => setRescheduleSlots(data.slots))
       .catch((err) => showToast(getApiErrorMessage(err, 'Could not load available times.'), 'error'));
   }, [newDate, data?.appointment.doctor.id, showToast]);
@@ -163,7 +165,7 @@ export default function AppointmentDetailPage() {
           <p className="eyebrow">APPOINTMENT SLIP · SERIAL #{ap.serial_number}</p>
           <h1>Reference {ap.reference}</h1>
           <p>
-            {formatLongDate(ap.slot.date)} · {ap.slot.start_time_12h} – {ap.slot.end_time_12h}
+            {formatLongDate(ap.slot.date)} · {ap.consultation_time_12h ?? `${ap.slot.start_time_12h} – ${ap.slot.end_time_12h}`}
           </p>
         </div>
         <div className="heading-actions no-print">
@@ -412,7 +414,7 @@ export default function AppointmentDetailPage() {
             }}>
               <label className="form-group">New consultation date<input className="field-control" type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} required /></label>
               <label className="form-group">Available time<select className="field-control" value={newSlot} onChange={(e) => setNewSlot(e.target.value)} required>
-                <option value="">Select time</option>{rescheduleSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.label}</option>)}
+                  <option value="">Select time</option>{rescheduleSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.label}{slot.next_consultation_time_12h ? ` · Next ${slot.next_consultation_time_12h}` : ''}</option>)}
               </select></label>
               <button className="button button-outline" type="submit" disabled={busy || !newSlot}>Reschedule</button>
             </form>}
