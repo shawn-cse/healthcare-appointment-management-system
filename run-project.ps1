@@ -315,11 +315,12 @@ try {
 
   $browserJob = $null
   if (-not $NoBrowser) {
-    $browserJob = Start-Job -ArgumentList $AppUrl -ScriptBlock {
-      param($url)
+    $browserJob = Start-Job -ArgumentList $AppUrl, $BackendPort -ScriptBlock {
+      param($url, $port)
       $deadline = (Get-Date).AddSeconds(75)
       do {
         try {
+          $null = Invoke-RestMethod "http://127.0.0.1:${port}/health" -TimeoutSec 2
           $health = Invoke-RestMethod "$url/api/health" -TimeoutSec 2
           $page = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2
           if ($health.status -eq 'ok' -and $health.db -eq 'connected' -and $page.Content -match '<title>Green Hospital') { Start-Process $url; return }
