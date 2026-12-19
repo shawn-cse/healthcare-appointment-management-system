@@ -55,17 +55,6 @@ export default function AppointmentsPage() {
   );
   const [cancelSending, setCancelSending] = useState(false);
 
-  // Quick update modal state (Staff)
-  const [quickTarget, setQuickTarget] = useState<Appointment | null>(null);
-  const [qVisitType, setQVisitType] = useState<'first' | 'followup' | 'report'>('first');
-  const [qFee, setQFee] = useState('');
-  const [qFeeManual, setQFeeManual] = useState(false);
-  const [qStatus, setQStatus] = useState('confirmed');
-  const [qCollectCash, setQCollectCash] = useState(false);
-  const [qCancelReason, setQCancelReason] = useState('');
-  const [qNotes, setQNotes] = useState('');
-  const [qSaving, setQSaving] = useState(false);
-
   const isPatient = user?.role === 'patient';
 
   const fetchList = useCallback(() => {
@@ -141,55 +130,6 @@ export default function AppointmentsPage() {
     }, 250);
     return () => window.clearTimeout(t);
   }, [searchInput, q, setParam]);
-
-  const openQuickModal = (ap: Appointment) => {
-    setQuickTarget(ap);
-    setQVisitType(ap.visit_type);
-    setQFee(String(ap.fee));
-    setQFeeManual(false);
-    setQStatus(ap.status);
-    setQCollectCash(false);
-    setQCancelReason(ap.cancellation_reason || '');
-    setQNotes(ap.notes || '');
-  };
-
-  const handleQuickVisitChange = (vt: 'first' | 'followup' | 'report') => {
-    setQVisitType(vt);
-    if (!qFeeManual && quickTarget) {
-      const feeMap = {
-        first: quickTarget.doctor.initial_fee,
-        followup: quickTarget.doctor.followup_fee,
-        report: quickTarget.doctor.report_fee,
-      };
-      setQFee(String(feeMap[vt]));
-    }
-  };
-
-  const submitQuickUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickTarget) return;
-    setQSaving(true);
-    try {
-      const res = await api.post<{ message: string; appointment: Appointment }>(
-        `/appointments/${quickTarget.id}/quick-update`,
-        {
-          visit_type: qVisitType !== quickTarget.visit_type ? qVisitType : undefined,
-          fee: Number(qFee) !== quickTarget.fee ? qFee : undefined,
-          status: qStatus,
-          cancellation_reason: qStatus === 'cancelled' ? qCancelReason : undefined,
-          notes: qNotes,
-          collect_cash: qCollectCash,
-        }
-      );
-      showToast(res.data.message || 'Appointment updated.', 'success');
-      setQuickTarget(null);
-      fetchList();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, 'Failed to save update.'), 'error');
-    } finally {
-      setQSaving(false);
-    }
-  };
 
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -658,31 +598,12 @@ export default function AppointmentsPage() {
                       </td>
                     )}
                     <td className="no-print">
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {user?.role === 'admin' ? (
-                          <button
-                            type="button"
-                            className="button button-small button-outline"
-                            onClick={() => openQuickModal(ap)}
-                          >
-                            Edit
-                          </button>
-                        ) : (
-                          <>
-                            {!isPatient && (
-                              <button
-                                type="button"
-                                className="button button-small button-outline"
-                                onClick={() => openQuickModal(ap)}
-                              >
-                                Quick Edit
-                              </button>
-                            )}
-                            {isPatient && <Link className="button button-small button-outline" to={`/complaints/new?appointment=${ap.id}&issue=1`}>Report Issue</Link>}
-                            {!isPatient && <Link className="button button-small button-outline" to={`/appointments/${ap.id}`}>Details</Link>}
-                          </>
-                        )}
-                      </div>
+                      {isPatient ? (
+                        <Link className="button button-small button-outline" to={`/complaints/new?appointment=${ap.id}&issue=1`}>Report Issue</Link>
+                      ) : (
+                        <Link className="button button-small button-outline" to={`/appointments/${ap.id}`}
+                          state={{ returnTo: `/appointments?${searchParams.toString()}` }}>Manage appointment</Link>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -728,129 +649,6 @@ export default function AppointmentsPage() {
           </div>
         )}
       </div>
-
-      {/* Staff Quick Update Modal */}
-      {quickTarget && createPortal(
-        <div
-          className="sm-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setQuickTarget(null);
-          }}
-        >
-          <div className="panel" style={{ width: '100%', maxWidth: 520, padding: 24 }}>
-            <div style={{ marginBottom: 14 }}>
-              <h2 style={{ margin: 0 }}>{user?.role === 'admin' ? 'Edit Appointment' : 'Quick Update'} — {quickTarget.reference}</h2>
-              <p className="muted" style={{ margin: '4px 0 0' }}>
-                {quickTarget.patient_name} · {quickTarget.doctor.name}
-              </p>
-            </div>
-
-            <form onSubmit={submitQuickUpdate} className="form-grid two-col">
-              <div className="form-group">
-                <label htmlFor="qu-visit">Visit Type</label>
-                <select
-                  id="qu-visit"
-                  disabled={quickTarget.payment_status !== 'unpaid' || user?.role === 'receptionist'}
-                  className="field-control"
-                  value={qVisitType}
-                  onChange={(e) =>
-                    handleQuickVisitChange(e.target.value as 'first' | 'followup' | 'report')
-                  }
-                >
-                  <option value="first">First Visit / New</option>
-                  <option value="followup">Follow-up Visit</option>
-                  <option value="report">Report Review</option>
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="qu-fee">Consultation Fee (BDT)</label>
-                <input
-                  id="qu-fee"
-                  disabled={quickTarget.payment_status !== 'unpaid' || user?.role === 'receptionist'}
-                  type="number"
-                  min={0}
-                  step="1"
-                  className="field-control"
-                  value={qFee}
-                  onChange={(e) => {
-                    setQFee(e.target.value);
-                    setQFeeManual(true);
-                  }}
-                />
-              </div>
-
-              <div className="form-group full">
-                <label htmlFor="qu-status">Appointment Status</label>
-                <select
-                  id="qu-status"
-                  className="field-control"
-                  value={qStatus}
-                  onChange={(e) => setQStatus(e.target.value)}
-                >
-                  <option value="pending">Awaiting payment</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="completed">Completed</option>
-                  <option value="no_show">Did not attend</option>
-                  {(user?.role === 'doctor' || user?.role === 'admin' || qStatus === 'cancelled') && <option value="cancelled">Cancelled</option>}
-                </select>
-              </div>
-
-              {qStatus === 'cancelled' && (
-                <div className="form-group full">
-                  <label htmlFor="qu-cancel-reason">Cancellation Reason</label>
-                  <input
-                    id="qu-cancel-reason"
-                    type="text"
-                    className="field-control"
-                    value={qCancelReason}
-                    onChange={(e) => setQCancelReason(e.target.value)}
-                    placeholder="Reason for cancellation..."
-                  />
-                </div>
-              )}
-
-              {user?.role !== 'doctor' && quickTarget.accepted_payment_methods.includes('cash') && quickTarget.payment_status === 'unpaid' && qStatus !== 'cancelled' && (
-                <div className="form-group full">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={qCollectCash}
-                      onChange={(e) => setQCollectCash(e.target.checked)}
-                    />
-                    Collect cash payment now (BDT {qFee || quickTarget.fee})
-                  </label>
-                </div>
-              )}
-
-              <div className="form-group full">
-                <label htmlFor="qu-notes">Appointment note</label>
-                <textarea
-                  id="qu-notes"
-                  rows={2}
-                  className="field-control"
-                  value={qNotes}
-                  onChange={(e) => setQNotes(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button
-                  type="button"
-                  className="button button-outline"
-                  onClick={() => setQuickTarget(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="button button-primary" disabled={qSaving}>
-                  {qSaving ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
 
       {/* Bulk Cancel & Patient Notification Modal */}
       {cancelNotifyOpen &&

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
+import { AppointmentEditor } from '../components/AppointmentEditor.tsx';
 import { Icon } from '../components/Icons.tsx';
+import { ReturnLink } from '../components/Navigation.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatLongDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import { useConfirm } from '../context/ConfirmContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Appointment } from '../types/index.ts';
 
@@ -24,7 +25,6 @@ export default function AppointmentDetailPage() {
   const transaction = searchParams.get('transaction');
   const { user } = useAuth();
   const { showToast } = useToast();
-  const { confirm } = useConfirm();
 
   useEffect(() => {
     if (searchParams.get('payment') === 'success') {
@@ -100,48 +100,9 @@ export default function AppointmentDetailPage() {
   const canDoctorCancel = user && ['admin', 'doctor'].includes(user.role);
   const isCancellable = ['pending', 'confirmed'].includes(ap.status);
   const paymentOpen = ap.payment_status === 'unpaid' && (!ap.payment_due_at || Date.parse(ap.payment_due_at) > Date.now());
-  const canCollectCash = (user?.role === 'admin' || user?.role === 'receptionist') && ap.accepted_payment_methods.includes('cash') && paymentOpen && !['cancelled', 'expired'].includes(ap.status);
 
   const approval = (category: string) => data.operational_requests?.some((item) => item.category === category && item.status === 'approved');
   const canReschedule = isCancellable && (canDoctorCancel || (user?.role === 'receptionist' && approval('reschedule')));
-
-  const handleCollectCash = async () => {
-    const ok = await confirm({
-      title: 'Record Cash Payment',
-      message: `Confirm cash collection of Tk. ${ap.fee.toFixed(0)} for ${ap.reference}?`,
-      confirmText: 'Record Cash & Confirm',
-      type: 'info',
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      const res = await api.post<{ appointment: Appointment; message: string }>(
-        `/appointments/${ap.id}/collect`
-      );
-      setData((prev) => (prev ? { ...prev, appointment: res.data.appointment } : prev));
-      showToast(res.data.message, 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, 'Failed to collect payment.'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleStatusChange = async (nextStatus: string) => {
-    setBusy(true);
-    try {
-      const res = await api.post<{ appointment: Appointment; message: string }>(
-        `/appointments/${ap.id}/status`,
-        { status: nextStatus }
-      );
-      setData((prev) => (prev ? { ...prev, appointment: res.data.appointment } : prev));
-      showToast(res.data.message, 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, 'Could not update status.'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handlePayOnline = async () => {
     setBusy(true);
@@ -209,9 +170,9 @@ export default function AppointmentDetailPage() {
           <button type="button" className="button button-outline" onClick={() => window.print()}>
             Print Slip
           </button>
-          <Link className="button button-outline" to="/appointments">
+          <ReturnLink className="button button-outline" to="/appointments">
             ← Back to List
-          </Link>
+          </ReturnLink>
         </div>
       </div>
 
@@ -390,6 +351,9 @@ export default function AppointmentDetailPage() {
           <h2 style={{ marginTop: 0 }}>Appointment actions</h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {user && user.role !== 'patient' && <AppointmentEditor
+              key={`${ap.id}:${ap.updated_at}`} appointment={ap} role={user.role} started={data.consultation_started}
+              disabled={busy} setBusy={setBusy} onSaved={(updated) => setData((previous) => previous && { ...previous, appointment: updated })} />}
             {user?.role === 'patient' && paymentOpen && isCancellable && ap.accepted_payment_methods.length > 1 && <label className="form-group">Payment method
               <select className="field-control" disabled={busy} value={ap.payment_method} onChange={async (event) => {
                 setBusy(true);
@@ -412,38 +376,6 @@ export default function AppointmentDetailPage() {
                   <Icon id="ic-wallet" /> Pay Online Now (Tk. {ap.fee.toFixed(0)})
                 </button>
               )}
-
-            {canCollectCash && (
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={busy}
-                onClick={handleCollectCash}
-              >
-                <Icon id="ic-wallet" /> Collect Cash Now (Tk. {ap.fee.toFixed(0)})
-              </button>
-            )}
-
-            {isStaff && ap.status === 'confirmed' && data.consultation_started && (
-              <>
-                <button
-                  type="button"
-                  className="button button-outline"
-                  disabled={busy || ap.payment_status !== 'paid'}
-                  onClick={() => handleStatusChange('completed')}
-                >
-                  <Icon id="ic-check" /> Mark Completed
-                </button>
-                <button
-                  type="button"
-                  className="button button-outline"
-                  disabled={busy}
-                  onClick={() => handleStatusChange('no_show')}
-                >
-                  Mark Did Not Attend
-                </button>
-              </>
-            )}
 
             {isCancellable && (canDoctorCancel || (user?.role === 'receptionist' && approval('cancel_appointment'))) && (
               <button

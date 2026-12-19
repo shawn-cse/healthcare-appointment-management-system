@@ -146,6 +146,7 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
   const slots = await prisma.appointmentSlot.findMany({
     where: { doctorId: { in: doctors.map(({ id }) => id) }, isOpen: true, date: date || { gte: today }, ...(time ? { startTime: { lte: time }, endTime: { gt: time } } : {}) },
     include: {
+      template: { select: { minutesPerPatient: true } },
       doctor: { include: { user: { select: { ...doctorNameFields, isActive: true } }, department: { select: { isActive: true } }, chamber: { select: { isActive: true, roomNumber: true } } } },
       _count: { select: { appointments: { where: { status: { in: ACTIVE_APPOINTMENT_STATUSES } } } } },
     },
@@ -165,7 +166,7 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
     cards.push({
       title: name, doctor: name,
       lines: [`${dateToIso(slot.date)} · ${timeTo12h(slot.startTime)}–${timeTo12h(slot.endTime)}`,
-        [t(`${remaining} available`, `${remaining}টি খালি`), slot.doctor.chamber?.roomNumber].filter(Boolean).join(' · ')],
+        [slot.template?.minutesPerPatient != null ? t(`${remaining} available`, `${remaining}টি খালি`) : '', slot.doctor.chamber?.roomNumber].filter(Boolean).join(' · ')].filter(Boolean),
       ...(signedIn ? { slot: id } : { href: `/login/patient?next=${encodeURIComponent(`/book/${id}`)}` }),
     });
     if (cards.length === 5) break;

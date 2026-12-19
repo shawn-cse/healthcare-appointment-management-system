@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Prisma, PrismaClient, User } from '@prisma/client';
+import type { Prisma, PrismaClient, User, WeeklyAvailability } from '@prisma/client';
 import { prisma, runWriteTx } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
@@ -107,6 +107,7 @@ export async function materializeWeekly(
   days = 60,
   db: DbClient = prisma
 ): Promise<number> {
+  if (db === prisma) return runWriteTx(() => prisma.$transaction((tx) => materializeWeekly(doctor, days, tx)));
   const patterns = await db.weeklyAvailability.findMany({
     where: { doctorId: doctor.id, active: true },
     orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }],
@@ -138,7 +139,7 @@ export async function materializeWeekly(
       if (wd !== pattern.weekday) continue;
       const key = `${dateToIso(day)}|${timeToHm(pattern.startTime)}`;
       if (existingKeys.has(key)) continue;
-      const cap = pattern.capacity > 2 ? pattern.capacity : sessionCapacity;
+      const cap = weeklyCapacity(pattern, sessionCapacity);
       pending.push({
         doctorId: doctor.id,
         templateId: pattern.id,
@@ -159,6 +160,30 @@ export async function materializeWeekly(
     return result.count;
   }
   return 0;
+}
+
+function weeklyCapacity(pattern: WeeklyAvailability, fallback: number): number {
+  return pattern.minutesPerPatient !== null || pattern.capacity > 2 ? pattern.capacity : fallback || 30;
+}
+
+/** Keep booked session times and synchronize capacity where the published window still matches. */
+export async function syncWeeklySlots(tx: Prisma.TransactionClient, rule: WeeklyAvailability, fallback: number) {
+  const now = new Date();
+  const slots = await tx.appointmentSlot.findMany({
+    where: { templateId: rule.id, date: { gte: localTodayDate(now) } },
+    include: { _count: { select: { appointments: true } } },
+  });
+  for (const slot of slots) {
+    if (localStartUtc(slot.date, slot.startTime) <= now) continue;
+    if (rule.active && pythonWeekday(slot.date) === rule.weekday && +slot.startTime === +rule.startTime && +slot.endTime === +rule.endTime) {
+      const capacity = weeklyCapacity(rule, fallback);
+      if (capacity !== slot.capacity) await tx.appointmentSlot.update({ where: { id: slot.id }, data: { capacity } });
+    } else if (slot._count.appointments) {
+      if (slot.isOpen) await tx.appointmentSlot.update({ where: { id: slot.id }, data: { isOpen: false } });
+    } else {
+      await tx.appointmentSlot.delete({ where: { id: slot.id } });
+    }
+  }
 }
 
 export function validateSlotForBooking(

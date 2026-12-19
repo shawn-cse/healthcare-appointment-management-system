@@ -177,14 +177,15 @@ model DoctorReceptionist {
 }
 
 model WeeklyAvailability {
-  id              BigInt   @id @default(autoincrement())
-  doctorId        BigInt   @map("doctor_id")
-  weekday         Int
-  startTime       DateTime @map("start_time")
-  endTime         DateTime @map("end_time")
-  durationMinutes Int      @default(30) @map("duration_minutes")
-  capacity        Int      @default(1)
-  active          Boolean  @default(true)
+  id                BigInt   @id @default(autoincrement())
+  doctorId          BigInt   @map("doctor_id")
+  weekday           Int
+  startTime         DateTime @map("start_time")
+  endTime           DateTime @map("end_time")
+  durationMinutes   Int      @default(30) @map("duration_minutes")
+  minutesPerPatient Int?     @map("minutes_per_patient")
+  capacity          Int      @default(1)
+  active            Boolean  @default(true)
 
   doctor DoctorProfile     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   slots  AppointmentSlot[]

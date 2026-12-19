@@ -85,6 +85,11 @@ export async function ensureDatabaseSchema(): Promise<void> {
       }
     }
 
+    const weeklyColumns = await prisma.$queryRaw<Array<{ name: string }>>`PRAGMA table_info('hospital_weeklyavailability')`;
+    if (!weeklyColumns.some(({ name }) => name === 'minutes_per_patient')) {
+      await prisma.$executeRaw`ALTER TABLE "hospital_weeklyavailability" ADD COLUMN "minutes_per_patient" INTEGER`;
+    }
+
     for (const ddl of NON_DESTRUCTIVE_INDEX_SQL) {
       await prisma.$executeRawUnsafe(ddl);
     }

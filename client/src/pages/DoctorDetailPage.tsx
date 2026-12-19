@@ -234,6 +234,7 @@ export default function DoctorDetailPage({ focusBooking = false }: { focusBookin
                         <Icon id="ic-clock" />
                         <span>
                           {slot.start_time_12h}–{slot.end_time_12h}
+                          {slot.visible_remaining !== undefined && <small className="slot-remaining">{slot.visible_remaining} {slot.visible_remaining === 1 ? 'place' : 'places'} remaining</small>}
                         </span>
                       </span>
                       <span className="unified-slot-cta">

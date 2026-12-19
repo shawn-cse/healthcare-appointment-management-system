@@ -350,7 +350,7 @@ export function serializeDoctor(d: DoctorWithRelations) {
 
 export function serializePublicDoctor(d: DoctorWithRelations) {
   const { hospital_share_mode, hospital_share_value, biography, experience_years, max_patients_per_session, ...profile } = serializeDoctor(d);
-  return { ...profile, active_room: d.chamber?.roomNumber || '', room_number: d.chamber?.roomNumber || '' };
+  return { ...profile, weekly: (d.weekly || []).filter((rule) => rule.active).map(serializePublicWeekly), active_room: d.chamber?.roomNumber || '', room_number: d.chamber?.roomNumber || '' };
 }
 
 export function serializeWeekly(w: WeeklyAvailability) {
@@ -365,13 +365,24 @@ export function serializeWeekly(w: WeeklyAvailability) {
     start_time_12h: timeTo12h(w.startTime),
     end_time_12h: timeTo12h(w.endTime),
     duration_minutes: w.durationMinutes,
+    minutes_per_patient: w.minutesPerPatient,
     capacity: w.capacity,
     active: w.active,
   };
 }
 
+export function serializePublicWeekly(w: WeeklyAvailability) {
+  const { capacity, duration_minutes, minutes_per_patient, ...schedule } = serializeWeekly(w);
+  return schedule;
+}
+
+type SlotWithContext = AppointmentSlot & {
+  doctor?: DoctorWithRelations;
+  template?: Pick<WeeklyAvailability, 'minutesPerPatient'> | null;
+};
+
 export function serializeSlot(
-  s: AppointmentSlot & { doctor?: DoctorWithRelations },
+  s: SlotWithContext,
   reservedCount = 0,
   bookingOpen?: boolean
 ) {
@@ -389,12 +400,18 @@ export function serializeSlot(
     capacity: s.capacity,
     reserved: reservedCount,
     remaining,
+    ...(s.template?.minutesPerPatient != null ? { visible_remaining: remaining } : {}),
     next_serial_number: reservedCount + 1,
     is_full: remaining <= 0,
     is_open: s.isOpen,
     ...(typeof bookingOpen === 'boolean' ? { booking_open: bookingOpen } : {}),
     ...(s.doctor ? { doctor: serializeDoctor(s.doctor) } : {}),
   };
+}
+
+export function serializePublicSlot(s: SlotWithContext, reservedCount: number, bookingOpen?: boolean) {
+  const { capacity, reserved, remaining, next_serial_number, doctor, ...slot } = serializeSlot(s, reservedCount, bookingOpen);
+  return s.doctor ? { ...slot, doctor: serializePublicDoctor(s.doctor) } : slot;
 }
 
 export function serializePaymentTransaction(

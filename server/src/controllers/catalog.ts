@@ -11,7 +11,8 @@ import {
   findDoctorUserIdsByUsernameVariantsCI,
 } from '../utils/sqlite.js';
 import { doctorAllowed, managedDoctorIds } from '../services/access.js';
-import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, followupEligible, materializeWeekly, validateSlotForBooking } from '../services/appointments.js';
+import { ACTIVE_APPOINTMENT_STATUSES, bookingHorizonDays, followupEligible, materializeWeekly, syncWeeklySlots, validateSlotForBooking } from '../services/appointments.js';
+import { patientPlanFromInput, validatePatientPlan } from '../services/sessionPlanning.js';
 import { logAudit } from '../services/audit.js';
 import { gatewayHttpsReady } from '../services/gateway.js';
 import {
@@ -23,6 +24,8 @@ import {
   serializeDepartment,
   serializeDoctor,
   serializePublicDoctor,
+  serializePublicSlot,
+  serializePublicWeekly,
   serializeSlot,
   serializeWeekly,
   userDisplayName,
@@ -268,6 +271,7 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
       date: { gte: today, lte: until },
       isOpen: true,
     },
+    include: { template: { select: { minutesPerPatient: true } } },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
   });
 
@@ -294,7 +298,7 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
       reserved,
       remaining,
       bookingOpen,
-      serialized: serializeSlot(s, reserved, bookingOpen),
+      serialized: isStaff ? serializeSlot(s, reserved, bookingOpen) : serializePublicSlot(s, reserved, bookingOpen),
     };
   });
 
@@ -316,7 +320,7 @@ export async function doctorDetail(req: Request, res: Response): Promise<void> {
         );
       }
       return {
-        ...serializeWeekly(w),
+        ...(isStaff ? serializeWeekly(w) : serializePublicWeekly(w)),
         slot: match ? match.serialized : null,
         upcoming_date: match ? dateToIso(match.raw.date) : null,
       };
@@ -337,7 +341,7 @@ export async function getSlotDetail(req: Request, res: Response): Promise<void> 
   const slotId = BigInt(req.params.id);
   const slot = await prisma.appointmentSlot.findUnique({
     where: { id: slotId },
-    include: { doctor: { include: doctorInclude } },
+    include: { doctor: { include: doctorInclude }, template: { select: { minutesPerPatient: true } } },
   });
   if (!slot || !allowsBooking(slot, req.user!.role !== 'patient')) throw new HttpError(404, 'Consultation slot not found.');
   if (req.user!.role !== 'patient' && !(await doctorAllowed(req.user!, slot.doctor))) throw new HttpError(404, 'Consultation slot not found.');
@@ -358,7 +362,7 @@ export async function getSlotDetail(req: Request, res: Response): Promise<void> 
     if (report) eligible.push('report');
   }
   res.json({
-    slot: serializeSlot(slot, reserved),
+    slot: req.user!.role === 'patient' ? serializePublicSlot(slot, reserved) : serializeSlot(slot, reserved),
     doctor: serializePublicDoctor(slot.doctor),
     gateway_enabled: gatewayHttpsReady(),
     eligible_visit_types: eligible,
@@ -421,7 +425,7 @@ export async function openSlots(req: Request, res: Response): Promise<void> {
 
   const slots = await prisma.appointmentSlot.findMany({
     where,
-    include: { doctor: { include: doctorInclude } },
+    include: { doctor: { include: doctorInclude }, template: { select: { minutesPerPatient: true } } },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     take: 300,
   });
@@ -433,7 +437,7 @@ export async function openSlots(req: Request, res: Response): Promise<void> {
       where: { slotId: s.id, status: { in: ACTIVE_APPOINTMENT_STATUSES } },
     });
     if (reserved >= s.capacity) continue;
-    out.push(serializeSlot(s, reserved));
+    out.push(serializePublicSlot(s, reserved));
   }
   res.json({ slots: out });
 }
@@ -693,7 +697,7 @@ export async function getSchedule(req: Request, res: Response): Promise<void> {
   const [patterns, slots] = selectedDoc
     ? await Promise.all([
         prisma.weeklyAvailability.findMany({
-          where: { doctorId: selectedDoc.id },
+          where: { doctorId: selectedDoc.id, active: true },
           orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }],
         }),
         prisma.appointmentSlot.findMany({
@@ -734,9 +738,6 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
   const weekday = Number(req.body?.weekday);
   const startTime = parseTimeStr(String(req.body?.start_time || ''));
   const endTime = parseTimeStr(String(req.body?.end_time || ''));
-  const durationMinutes = 30;
-  const capacity = 1;
-  const active = true;
 
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     throw new HttpError(400, 'Select a valid weekday.');
@@ -747,67 +748,30 @@ export async function saveWeekly(req: Request, res: Response): Promise<void> {
   if (timeToHm(endTime) <= timeToHm(startTime)) {
     throw new HttpError(400, 'End time must be later than start time.');
   }
-  if (durationMinutes < 5 || durationMinutes > 240) {
-    throw new HttpError(400, 'Duration must be between 5 and 240 minutes.');
-  }
-  if (capacity < 1 || capacity > 100) {
-    throw new HttpError(400, 'Capacity must be between 1 and 100.');
-  }
-
   const weeklyId = req.params.id && /^\d+$/.test(req.params.id) ? BigInt(req.params.id) : null;
   const result = await runWriteTx(() => prisma.$transaction(async (tx) => {
     const currentDoctor = await tx.doctorProfile.findUniqueOrThrow({ where: { id: doctor.id } });
+    const existing = weeklyId ? await tx.weeklyAvailability.findFirst({ where: { id: weeklyId, doctorId } }) : null;
+    if (weeklyId && !existing) throw new HttpError(404, 'Weekly schedule pattern not found.');
+    const plan = validatePatientPlan(startTime, endTime,
+      patientPlanFromInput(req.body ?? {}, existing ?? { minutesPerPatient: null, capacity: 1 }));
     const conflict = await tx.weeklyAvailability.findFirst({ where: { doctorId, weekday, active: true, startTime: { lt: endTime }, endTime: { gt: startTime }, ...(weeklyId ? { id: { not: weeklyId } } : {}) } });
     if (conflict) throw new HttpError(409, 'This period overlaps another consultation period for the doctor.');
-    if (active) {
-      await assertNoRoomWeeklyConflict(tx, {
-        chamberId: currentDoctor.chamberId,
-        excludeDoctorId: doctor.id,
-        rules: [{ weekday, startTime, endTime }],
-      });
-    }
-    let saved;
-    if (weeklyId) {
-      const existing = await tx.weeklyAvailability.findFirst({
-        where: { id: weeklyId, doctorId: doctor.id },
-      });
-      if (!existing) throw new HttpError(404, 'Weekly schedule pattern not found.');
-      saved = await tx.weeklyAvailability.update({
-        where: { id: weeklyId },
-        data: { weekday, startTime, endTime, durationMinutes, capacity, active },
-      });
+    await assertNoRoomWeeklyConflict(tx, {
+      chamberId: currentDoctor.chamberId,
+      excludeDoctorId: doctor.id,
+      rules: [{ weekday, startTime, endTime }],
+    });
+    const values = { weekday, startTime, endTime, ...plan, active: true };
+    const saved = existing
+      ? await tx.weeklyAvailability.update({ where: { id: existing.id }, data: values })
+      : await tx.weeklyAvailability.create({ data: { doctorId, ...values } });
+    if (existing && (
+      existing.weekday !== weekday || +existing.startTime !== +startTime || +existing.endTime !== +endTime ||
+      existing.capacity !== plan.capacity || existing.minutesPerPatient !== plan.minutesPerPatient || !existing.active
+    )) await syncWeeklySlots(tx, saved, currentDoctor.maxPatientsPerSession);
 
-      const today = localTodayDate();
-      const futureSlots = await tx.appointmentSlot.findMany({
-        where: { templateId: saved.id, date: { gte: today } },
-        include: {
-          appointments: {
-            select: { id: true },
-          },
-        },
-      });
-      for (const s of futureSlots) {
-        if (s.appointments.length === 0) {
-          await tx.appointmentSlot.delete({ where: { id: s.id } });
-        } else if (s.isOpen && (pythonWeekday(s.date) !== weekday || timeToHm(s.startTime) !== timeToHm(startTime) || timeToHm(s.endTime) !== timeToHm(endTime))) {
-          await tx.appointmentSlot.update({ where: { id: s.id }, data: { isOpen: false } });
-        }
-      }
-    } else {
-      saved = await tx.weeklyAvailability.create({
-        data: {
-          doctorId: doctor.id,
-          weekday,
-          startTime,
-          endTime,
-          durationMinutes,
-          capacity,
-          active,
-        },
-      });
-    }
-
-    const published = await materializeWeekly(doctor, 60, tx);
+    const published = await materializeWeekly(currentDoctor, bookingHorizonDays(currentDoctor), tx);
     await logAudit(
       req.user,
       'schedule.updated',

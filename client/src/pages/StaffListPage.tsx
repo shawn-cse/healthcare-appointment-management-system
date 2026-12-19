@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker, GreenTimePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { SortableColumn } from '../components/ManagementTable.tsx';
+import { defaultSessionCapacity, SessionCapacityFields, sessionLength, type SessionCapacity } from '../components/SessionCapacityFields.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -92,7 +93,7 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
   const [receptionistId, setReceptionistId] = useState('');
   const [designation, setDesignation] = useState('Consultant');
   const [qualifications, setQualifications] = useState('');
-  const [sessions, setSessions] = useState<Array<{ weekday: number; start_time: string; end_time: string }>>([]);
+  const [sessions, setSessions] = useState<Array<SessionCapacity & { id?: number; weekday: number; start_time: string; end_time: string }>>([]);
   const [commissionMode, setCommissionMode] = useState<Doctor['hospital_share_mode']>('percent');
   const [commissionValue, setCommissionValue] = useState('10');
   const [sessionsChanged, setSessionsChanged] = useState(false);
@@ -229,7 +230,9 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
       setQualifications(combinedCreds);
 
       setSessions((m.doctor_profile?.weekly || []).filter((w) => w.active).map((w) => ({
-        weekday: w.weekday, start_time: w.start_time.slice(0, 5), end_time: w.end_time.slice(0, 5),
+        id: w.id, weekday: w.weekday, start_time: w.start_time.slice(0, 5), end_time: w.end_time.slice(0, 5),
+        minutes_per_patient: w.minutes_per_patient ?? null,
+        capacity: w.minutes_per_patient ? w.capacity ?? 30 : 30,
       })));
       setSessionsChanged(false);
       setCommissionMode(m.doctor_profile?.hospital_share_mode || 'percent');
@@ -361,6 +364,11 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
     }
     if (role === 'doctor' && sessions.some((session) => !session.start_time || !session.end_time || session.end_time <= session.start_time)) {
       showToast('Enter a start and a later end time for each session.', 'error');
+      return;
+    }
+    if (role === 'doctor' && sessions.some((session) => session.minutes_per_patient !== null
+      && sessionLength(session.start_time, session.end_time) < session.capacity * session.minutes_per_patient)) {
+      showToast('Extend the session or adjust the patient plan before saving.', 'error');
       return;
     }
     if (role === 'doctor' && editDoctorId) {
@@ -635,7 +643,11 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                           <button
                             type="button"
                             className="button button-small button-outline"
-                            onClick={() => openEditModal(m)}
+                            onClick={() => {
+                              api.get<{ member: StaffRow }>(`/staff/${m.id}`)
+                                .then(({ data }) => openEditModal(data.member))
+                                .catch((err) => showToast(getApiErrorMessage(err, 'Could not load the staff account.'), 'error'));
+                            }}
                           >
                             Edit account
                           </button>
@@ -726,8 +738,10 @@ export default function StaffListPage({ initialCreate = false }: { initialCreate
                       <div className="form-group"><label htmlFor={`staff-session-start-${i}`}>Session start</label><GreenTimePicker id={`staff-session-start-${i}`} value={session.start_time} onChange={(start_time) => updateSession(i, { start_time })} /></div>
                       <div className="form-group"><label htmlFor={`staff-session-end-${i}`}>Session end</label><GreenTimePicker id={`staff-session-end-${i}`} value={session.end_time} onChange={(end_time) => updateSession(i, { end_time })} /></div>
                       <button type="button" className="button button-outline button-small" aria-label={`Remove session ${i + 1}`} onClick={() => { setSessions((current) => current.filter((_, index) => i !== index)); setSessionsChanged(true); }}>Remove</button>
+                      <SessionCapacityFields value={session} start={session.start_time} end={session.end_time}
+                        onChange={(plan) => updateSession(i, plan)} onExtend={(end_time) => updateSession(i, { end_time })} />
                     </div>)}
-                    <button type="button" className="button button-outline button-small" onClick={() => { setSessions((current) => [...current, { weekday: 5, start_time: '', end_time: '' }]); setSessionsChanged(true); }}>Add session</button>
+                    <button type="button" className="button button-outline button-small" onClick={() => { setSessions((current) => [...current, { weekday: 5, start_time: '', end_time: '', ...defaultSessionCapacity }]); setSessionsChanged(true); }}>Add session</button>
                   </fieldset>
                   <label className="form-group">Hospital commission type
                     <select className="field-control" value={commissionValue === '' ? meta?.default_commission?.mode || commissionMode : commissionMode} onChange={(e) => { setCommissionMode(e.target.value as Doctor['hospital_share_mode']); if (!commissionValue) setCommissionValue('0'); }}>

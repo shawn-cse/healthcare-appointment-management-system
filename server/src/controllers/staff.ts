@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma, runWriteTx } from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
 import { doctorAllowed } from '../services/access.js';
-import { materializeWeekly } from '../services/appointments.js';
+import { bookingHorizonDays, materializeWeekly, syncWeeklySlots } from '../services/appointments.js';
+import { patientPlanFromInput, validatePatientPlan, type PatientPlan } from '../services/sessionPlanning.js';
 import { gatewayHttpsReady } from '../services/gateway.js';
 import { logAudit } from '../services/audit.js';
 import { assertNoRoomWeeklyConflict, type WeeklyWindow } from '../services/roomConflict.js';
@@ -14,7 +15,7 @@ import {
   serializeUser,
   userDisplayName,
 } from '../services/serialize.js';
-import { localTodayDate, parseIsoDate, parseTimeStr, timeToHm } from '../utils/dateTime.js';
+import { parseIsoDate, parseTimeStr, timeToHm } from '../utils/dateTime.js';
 import { hashPassword, validatePasswordStrength } from '../utils/password.js';
 import { normalizePhone, PHONE_REGEX } from '../utils/phone.js';
 import { userExistsByUsernameOrEmailOrPhoneCI } from '../utils/sqlite.js';
@@ -62,15 +63,22 @@ function resolveNameFields(
   return { firstName, lastName };
 }
 
+interface ScheduleRule extends WeeklyWindow {
+  id?: bigint;
+  durationMinutes: number;
+  capacity: number;
+  patientPlan?: PatientPlan;
+}
+
 interface ParsedScheduleInput {
   provided: boolean;
-  rules: Array<WeeklyWindow & { durationMinutes: number; capacity: number }>;
+  rules: ScheduleRule[];
   dayNums: number[];
 }
 
 function parseScheduleInputs(body: Record<string, unknown>): ParsedScheduleInput {
   if (Array.isArray(body.schedule_rules)) {
-    const rules: Array<WeeklyWindow & { durationMinutes: number; capacity: number }> = [];
+    const rules: ScheduleRule[] = [];
     for (const raw of body.schedule_rules) {
       if (!raw || typeof raw !== 'object') continue;
       const item = raw as Record<string, unknown>;
@@ -85,7 +93,11 @@ function parseScheduleInputs(body: Record<string, unknown>): ParsedScheduleInput
       if (rules.some((rule) => rule.weekday === wd && st < rule.endTime && et > rule.startTime)) {
         throw new HttpError(400, 'Consultation sessions on the same day cannot overlap.');
       }
-      rules.push({ weekday: wd, startTime: st, endTime: et, durationMinutes: dur, capacity: cap });
+      const id = item.id != null && /^\d+$/.test(String(item.id)) ? BigInt(String(item.id)) : undefined;
+      if (id && rules.some((rule) => rule.id === id)) throw new HttpError(400, 'Each consultation period can be edited only once.');
+      const patientPlan = item.minutes_per_patient === undefined ? undefined
+        : validatePatientPlan(st, et, patientPlanFromInput(item, { capacity: cap, minutesPerPatient: null }));
+      rules.push({ id, weekday: wd, startTime: st, endTime: et, durationMinutes: dur, capacity: cap, patientPlan });
     }
     const dayNums = Array.from(new Set(rules.map((r) => r.weekday))).sort((a, b) => a - b);
     return { provided: true, rules, dayNums };
@@ -467,14 +479,14 @@ export async function createStaff(req: Request, res: Response): Promise<void> {
             startTime: r.startTime,
             endTime: r.endTime,
             durationMinutes: r.durationMinutes,
-            capacity: r.capacity,
+            ...(r.patientPlan ?? { capacity: r.capacity }),
             active: true,
           },
         });
       }
 
       if (parsedSched.rules.length > 0) {
-        await materializeWeekly(doctorProfile, 60, tx);
+        await materializeWeekly(doctorProfile, bookingHorizonDays(doctorProfile), tx);
       }
     }
 
@@ -676,33 +688,39 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
 
       if (parsedSched.provided) {
         const key = (r: WeeklyWindow) => `${r.weekday}/${timeToHm(r.startTime)}/${timeToHm(r.endTime)}`;
-        const requested = new Set(parsedSched.rules.map(key));
-        const existing = doc.weekly.filter((r) => r.active);
-        const preserved = new Set(existing.filter((r) => requested.has(key(r))).map(key));
-        const removed = existing.filter((r) => !requested.has(key(r))).map((r) => r.id);
-        if (removed.length) {
-          const today = localTodayDate();
-          const affected = { templateId: { in: removed }, date: { gte: today } };
-          await tx.appointmentSlot.deleteMany({ where: { ...affected, appointments: { none: {} } } });
-          await tx.appointmentSlot.updateMany({ where: affected, data: { isOpen: false } });
-          await tx.weeklyAvailability.updateMany({ where: { id: { in: removed } }, data: { active: false } });
+        const existing = await tx.weeklyAvailability.findMany({ where: { doctorId: doc.id, active: true } });
+        const matched = new Set<bigint>();
+        for (const rule of parsedSched.rules) {
+          const current = existing.find((row) => !matched.has(row.id) && (rule.id ? row.id === rule.id : key(row) === key(rule)));
+          if (rule.id && !current) throw new HttpError(409, 'The schedule changed. Reopen the staff account and try again.');
+          if (current) {
+            matched.add(current.id);
+            const plan = validatePatientPlan(rule.startTime, rule.endTime, rule.patientPlan
+              ? { capacity: rule.patientPlan.minutesPerPatient === null ? current.capacity : rule.patientPlan.capacity,
+                  minutesPerPatient: rule.patientPlan.minutesPerPatient }
+              : current);
+            if (key(current) === key(rule) && current.capacity === plan.capacity && current.minutesPerPatient === plan.minutesPerPatient) continue;
+            const saved = await tx.weeklyAvailability.update({
+              where: { id: current.id },
+              data: { weekday: rule.weekday, startTime: rule.startTime, endTime: rule.endTime, ...plan },
+            });
+            await syncWeeklySlots(tx, saved, updatedDoc.maxPatientsPerSession);
+          } else {
+            await tx.weeklyAvailability.create({
+              data: {
+                doctorId: doc.id, weekday: rule.weekday, startTime: rule.startTime, endTime: rule.endTime,
+                durationMinutes: rule.durationMinutes, ...(rule.patientPlan ?? { capacity: rule.capacity }), active: true,
+              },
+            });
+          }
         }
-        for (const r of parsedSched.rules) {
-          if (preserved.has(key(r))) continue;
-          await tx.weeklyAvailability.create({
-            data: {
-              doctorId: doc.id,
-              weekday: r.weekday,
-              startTime: r.startTime,
-              endTime: r.endTime,
-              durationMinutes: r.durationMinutes,
-              capacity: r.capacity,
-              active: true,
-            },
-          });
+        for (const current of existing) {
+          if (matched.has(current.id)) continue;
+          const saved = await tx.weeklyAvailability.update({ where: { id: current.id }, data: { active: false } });
+          await syncWeeklySlots(tx, saved, updatedDoc.maxPatientsPerSession);
         }
         if (parsedSched.rules.length > 0 && isActive) {
-          await materializeWeekly(updatedDoc, 60, tx);
+          await materializeWeekly(updatedDoc, bookingHorizonDays(updatedDoc), tx);
         }
       }
     }

@@ -317,6 +317,9 @@ export async function quickUpdateAppointment(req: Request, res: Response): Promi
   if (!existing || !(await appointmentAllowed(req.user!, existing))) {
     throw new HttpError(404, 'Appointment not found.');
   }
+  if (req.body?.expected_updated_at !== undefined && Date.parse(String(req.body.expected_updated_at)) !== +existing.updatedAt) {
+    throw new HttpError(409, 'The appointment changed. Reload it and try again.');
+  }
 
   const visitType = String(req.body?.visit_type || '').trim();
   const customFeeRaw = req.body?.fee !== undefined ? String(req.body.fee).trim() : '';

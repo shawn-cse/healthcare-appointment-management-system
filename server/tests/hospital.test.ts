@@ -1064,6 +1064,43 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
     expect(await prisma.weeklyAvailability.count({ where: { doctorId: docProfile.id, active: true } })).toBe(2);
   });
 
+  it('synchronizes session capacity across doctor, admin, and patient booking without moving existing visits', async () => {
+    const doctorId = String(docProfile.id);
+    const endpoint = `/api/catalog/schedules/weekly/${doctorId}`;
+    const week = { weekday: 5, start_time: '09:00', end_time: '13:00', minutes_per_patient: 10, capacity: 30 };
+    await request(app).post(endpoint).set('Authorization', `Bearer ${doctorToken}`).send(week).expect(400);
+    await request(app).post(endpoint).set('Authorization', `Bearer ${receptionToken}`).send(week).expect(403);
+    const created = await request(app).post(endpoint).set('Authorization', `Bearer ${doctorToken}`)
+      .send({ ...week, end_time: '14:00' }).expect(201);
+    expect(created.body.weekly).toMatchObject({ minutes_per_patient: 10, capacity: 30, end_time: '14:00' });
+    const id = created.body.weekly.id;
+    const slot = await prisma.appointmentSlot.findFirstOrThrow({
+      where: { templateId: BigInt(id), date: { gte: addDaysDate(localTodayDate(), 2) } }, orderBy: { date: 'asc' },
+    });
+    const booked = await createAppointment({ actor: patientUser, slotId: slot.id });
+    const publicDoctor = () => request(app).get(`/api/catalog/doctors/${doctorId}`).expect(200);
+    const publicSlot = async () => (await publicDoctor()).body.upcoming_slots.find((item: { id: number }) => item.id === Number(slot.id));
+    expect((await publicSlot()).visible_remaining).toBe(29);
+    expect((await publicDoctor()).body.weekly_schedules.every((item: { capacity?: number }) => item.capacity === undefined)).toBe(true);
+    const admin = await request(app).get(`/api/staff/${doctorUser.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const rules = admin.body.member.doctor_profile.weekly as Array<{ id: number; capacity: number; minutes_per_patient: number | null }>;
+    expect(rules.find((item) => item.id === id)).toMatchObject({ capacity: 30, minutes_per_patient: 10 });
+    await request(app).put(`/api/staff/${doctorUser.id}`).set('Authorization', `Bearer ${adminToken}`)
+      .send({ schedule_rules: rules.map((rule) => rule.id === id ? { ...rule, capacity: 1 } : rule) }).expect(200);
+    expect(await publicSlot()).toMatchObject({ is_full: true, visible_remaining: 0, booking_open: false });
+    await request(app).post('/api/appointments').set('Authorization', `Bearer ${otherPatientToken}`)
+      .send({ slot_id: String(slot.id) }).expect(400);
+
+    await request(app).put(`${endpoint}/${id}`).set('Authorization', `Bearer ${doctorToken}`)
+      .send({ ...week, end_time: '14:00', minutes_per_patient: null }).expect(200);
+    const hidden = await publicSlot();
+    expect(hidden.visible_remaining).toBeUndefined();
+    expect(hidden.capacity).toBeUndefined();
+    const preserved = await prisma.appointment.findUniqueOrThrow({ where: { id: booked.id }, include: { slot: true } });
+    expect(preserved.slot.id).toBe(slot.id);
+    expect(preserved.slot.endTime).toEqual(slot.endTime);
+  });
+
   it('stores refund review notes and documents with assigned staff access', async () => {
     const appt = await createAppointment({ actor: patientUser, slotId: slotOneId, patientId: patientUser.id });
     await recordCashPayment(appt.id, receptionUser);

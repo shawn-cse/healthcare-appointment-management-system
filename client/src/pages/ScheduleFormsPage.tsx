@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenTimePicker } from '../components/DateTimePickers.tsx';
+import { defaultSessionCapacity, SessionCapacityFields, sessionLength } from '../components/SessionCapacityFields.tsx';
 import { LoadingScreen } from '../components/UI.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import type { Doctor, WeeklyAvailability } from '../types/index.ts';
@@ -28,6 +29,7 @@ export function WeeklyFormPage() {
   const [weekday, setWeekday] = useState(5); // Saturday default in BD
   const [startTime, setStartTime] = useState('18:00');
   const [endTime, setEndTime] = useState('21:00');
+  const [plan, setPlan] = useState(defaultSessionCapacity);
 
   useEffect(() => {
     api
@@ -42,6 +44,10 @@ export function WeeklyFormPage() {
             setWeekday(found.weekday);
             setStartTime(found.start_time.slice(0, 5));
             setEndTime(found.end_time.slice(0, 5));
+            setPlan({ minutes_per_patient: found.minutes_per_patient ?? null, capacity: found.minutes_per_patient ? found.capacity ?? 30 : 30 });
+          } else {
+            showToast('The consultation period could not be found.', 'error');
+            navigate(`/schedules?doctor=${doctorPk}`);
           }
         }
       })
@@ -54,12 +60,17 @@ export function WeeklyFormPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (plan.minutes_per_patient !== null && sessionLength(startTime, endTime) < plan.capacity * plan.minutes_per_patient) {
+      showToast('Extend the session or adjust the patient plan before saving.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         weekday,
         start_time: startTime,
         end_time: endTime,
+        ...plan,
       };
       const res = id
         ? await api.put<{ message: string }>(`/catalog/schedules/weekly/${doctorPk}/${id}`, payload)
@@ -128,6 +139,9 @@ export function WeeklyFormPage() {
             <GreenTimePicker id="wf-end" value={endTime} onChange={setEndTime} required />
           </div>
 
+          <div className="form-group full">
+            <SessionCapacityFields value={plan} start={startTime} end={endTime} onChange={setPlan} onExtend={setEndTime} />
+          </div>
           <div className="form-group full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
             <Link className="button button-outline" to={`/schedules?doctor=${doctorPk}`}>
               Cancel

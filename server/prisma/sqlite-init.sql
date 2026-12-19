@@ -134,6 +134,7 @@ CREATE TABLE "hospital_weeklyavailability" (
     "start_time" DATETIME NOT NULL,
     "end_time" DATETIME NOT NULL,
     "duration_minutes" INTEGER NOT NULL DEFAULT 30,
+    "minutes_per_patient" INTEGER,
     "capacity" INTEGER NOT NULL DEFAULT 1,
     "active" BOOLEAN NOT NULL DEFAULT true,
     CONSTRAINT "hospital_weeklyavailability_doctor_id_fkey" FOREIGN KEY ("doctor_id") REFERENCES "hospital_doctorprofile" ("id") ON DELETE CASCADE ON UPDATE CASCADE

@@ -97,8 +97,9 @@ export interface WeeklyAvailability {
   end_time: string;
   start_time_12h: string;
   end_time_12h: string;
-  duration_minutes: number;
-  capacity: number;
+  duration_minutes?: number;
+  minutes_per_patient?: number | null;
+  capacity?: number;
   active: boolean;
   slot?: AppointmentSlot | null;
   upcoming_date?: string | null;
@@ -171,10 +172,11 @@ export interface AppointmentSlot {
   start_time_12h: string;
   end_time_12h: string;
   label: string;
-  capacity: number;
-  reserved: number;
-  remaining: number;
-  next_serial_number: number;
+  capacity?: number;
+  reserved?: number;
+  remaining?: number;
+  next_serial_number?: number;
+  visible_remaining?: number;
   is_full: boolean;
   is_open: boolean;
   booking_open?: boolean;
