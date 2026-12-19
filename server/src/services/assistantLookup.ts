@@ -54,10 +54,44 @@ function queryTerms(query = '') {
     .filter((word) => word.length >= 2 && !['dr', 'doctor', 'prof', 'md', 'ডা', 'ডাক্তার'].includes(word)))].slice(0, 7);
 }
 
+function doctorWords(value: string) {
+  return value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+export async function findDoctorMention(text: string, allowSingleName: boolean) {
+  const words = doctorWords(text);
+  const terms = [...new Set(words)].filter((word) => word.length >= 3 &&
+    !['the', 'doctor', 'what', 'where', 'about', 'appointment', 'consultation', 'available', 'fee', 'time', 'chamber'].includes(word))
+    .slice(0, 16);
+  if (!terms.length) return;
+  const doctors = await prisma.doctorProfile.findMany({
+    where: { AND: [publicDoctor, { OR: terms.flatMap((term) => [
+      { user: { firstName: { contains: term } } },
+      { user: { lastName: { contains: term } } },
+      { user: { username: { contains: term } } },
+    ]) }] },
+    select: { id: true, user: { select: doctorNameFields } },
+  });
+  const message = ` ${words.join(' ')} `;
+  const candidates = doctors.map((doctor) => {
+    const name = [doctor.user.firstName, doctor.user.lastName].filter(Boolean).join(' ') || doctor.user.username;
+    const nameWords = doctorWords(name);
+    const fullName = nameWords.length > 1 && message.includes(` ${nameWords.join(' ')} `);
+    const username = doctorWords(doctor.user.username);
+    const fullUsername = username.length > 1 && message.includes(` ${username.join(' ')} `);
+    const single = allowSingleName && nameWords.some((word) => terms.includes(word));
+    return { id: doctor.id, name, score: fullName || fullUsername ? 2 : single ? 1 : 0 };
+  });
+  const exact = candidates.filter(({ score }) => score === 2);
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  const partial = candidates.filter(({ score }) => score === 1);
+  return partial.length === 1 ? partial[0] : undefined;
+}
+
 async function matchingDoctors(plan: AssistantTool) {
   const terms = queryTerms(plan.query);
   const query = plan.query?.toLowerCase();
-  const departments = query
+  const departments = query && plan.doctorId === undefined
     ? await prisma.department.findMany({ where: { isActive: true, name: { startsWith: query } }, select: { id: true, name: true } })
     : [];
   const departmentIds = departments.filter(({ name }) => {
@@ -67,8 +101,9 @@ async function matchingDoctors(plan: AssistantTool) {
   const where: Prisma.DoctorProfileWhereInput = {
     AND: [
       publicDoctor,
+      ...(plan.doctorId === undefined ? [] : [{ id: plan.doctorId }]),
       ...(plan.gender ? [{ gender: plan.gender }] : []),
-      ...(departmentIds.length ? [{ departmentId: { in: departmentIds } }] : terms.map((part) => ({
+      ...(plan.doctorId !== undefined ? [] : departmentIds.length ? [{ departmentId: { in: departmentIds } }] : terms.map((part) => ({
         OR: [
           { user: { firstName: { contains: part } } }, { user: { lastName: { contains: part } } },
           { user: { username: { contains: part } } }, { department: { name: { contains: part } } },
@@ -159,13 +194,14 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
       if (error instanceof HttpError) continue;
       throw error;
     }
-    const { remaining } = sessionAvailability(slot, slot._count.appointments, slot.appointments);
+    const { remaining, next } = sessionAvailability(slot, slot._count.appointments, slot.appointments);
     if (remaining === 0) continue;
     const id = String(slot.id);
     const name = assistantDoctorName(slot.doctor);
     cards.push({
       title: name, doctor: name,
       lines: [`${dateToIso(slot.date)} · ${timeTo12h(slot.startTime)}–${timeTo12h(slot.endTime)}`,
+        ...(next ? [t(`Next available appointment: ${timeTo12h(next.consultationTime)}`, `পরবর্তী খালি অ্যাপয়েন্টমেন্ট: ${timeTo12h(next.consultationTime)}`)] : []),
         [slot.minutesPerPatient !== null && remaining !== null ? t(`${remaining} available`, `${remaining}টি খালি`) : '', slot.doctor.chamber?.roomNumber].filter(Boolean).join(' · ')].filter(Boolean),
       ...(signedIn ? { slot: id } : { href: `/login/patient?next=${encodeURIComponent(`/book/${id}`)}` }),
     });

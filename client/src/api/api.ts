@@ -15,7 +15,9 @@ api.interceptors.response.use(
   (err) => {
     if (err.response && err.response.status === 401) {
       const url = String(err.config?.url || '');
-      if (!url.includes('/auth/login')) {
+      const sent = err.config?.headers?.get?.('Authorization') ?? err.config?.headers?.Authorization;
+      const current = localStorage.getItem('gh_token');
+      if (!url.includes('/auth/login') && sent === (current ? `Bearer ${current}` : undefined)) {
         localStorage.removeItem('gh_token');
         localStorage.removeItem('gh_user');
         window.dispatchEvent(new Event('gh:unauthorized'));

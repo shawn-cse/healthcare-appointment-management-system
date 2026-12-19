@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HttpError } from '../middleware/error.js';
 import { addDaysDate, dateToIso, localDateIso, parseTimeStr, timeToHm } from '../utils/dateTime.js';
+import { findDoctorMention } from './assistantLookup.js';
 
 const model = 'qwen3:1.7b';
 const tools = [
@@ -22,7 +23,7 @@ const toolSchema = z.object({
   order: z.enum(orders).optional(),
   gender: z.enum(genders).optional(),
 });
-export type AssistantTool = z.infer<typeof toolSchema>;
+export type AssistantTool = z.infer<typeof toolSchema> & { doctorId?: bigint };
 
 const enumProperty = (values: readonly string[]) => ({ type: 'string', enum: values });
 const format = {
@@ -77,38 +78,100 @@ const specialties: [RegExp, string][] = [
 ];
 
 const referenceToDoctor = /\b(?:his|her|their|them|that doctor|those doctors|the same doctor)\b|(?:তার|তাঁর|ওই|উনার|তাদের|তাঁদের)/iu;
+const weekdayPatterns = [
+  /\bsunday\b|রবিবার/iu, /\bmonday\b|সোমবার/iu, /\btuesday\b|মঙ্গলবার/iu,
+  /\bwednesday\b|বুধবার/iu, /\bthursday\b|বৃহস্পতিবার/iu, /\bfriday\b|শুক্রবার/iu, /\bsaturday\b|শনিবার/iu,
+];
+const dateCue = /\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|same day|that day|that date)\b|আজ|আগামীকাল|পরশু|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার|সেদিন|ওই তারিখ/iu;
+
+function knownDate(text: string, today: string) {
+  const exact = text.match(/\b\d{4}-\d{2}-\d{2}\b/u)?.[0];
+  if (exact) return exact;
+  if (/\bday after tomorrow\b|পরশু/iu.test(text)) return dateToIso(addDaysDate(today, 2));
+  if (/\btomorrow\b|আগামীকাল/iu.test(text)) return dateToIso(addDaysDate(today, 1));
+  if (/\btoday\b|আজ/iu.test(text)) return today;
+  const weekday = weekdayPatterns.findIndex((pattern) => pattern.test(text));
+  if (weekday < 0) return undefined;
+  const days = (weekday - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7;
+  return dateToIso(addDaysDate(today, days || (/\bnext\b|আগামী/iu.test(text) ? 7 : 0)));
+}
 
 function constrainSlotFilters(plan: AssistantTool, chat: AssistantChat, today: string): AssistantTool {
+  const recent = chat.history.filter((turn) => turn.role === 'user').slice(-3).reverse().map((turn) => turn.content);
   const dateReference = /\b(?:that day|that date|same day)\b|সেদিন|ওই তারিখ/iu.test(chat.message);
-  const previous = dateReference ? chat.history.filter((turn) => turn.role === 'user').at(-1)?.content || '' : '';
-  const text = `${chat.message} ${previous}`.replace(/[০-৯]/g, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
-  const date = text.match(/\b\d{4}-\d{2}-\d{2}\b/u)?.[0]
-    ?? (/\bday after tomorrow\b|পরশু/iu.test(text) ? dateToIso(addDaysDate(today, 2)) : undefined)
-    ?? (/\btomorrow\b|আগামীকাল/iu.test(text) ? dateToIso(addDaysDate(today, 1)) : undefined)
-    ?? (/\btoday\b|আজ/u.test(text.toLowerCase()) ? today : undefined)
-    ?? (/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|(?:সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবিবার)|\b\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,}|\b\d{1,2}[/.]\d{1,2}\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d/iu.test(text) ? plan.date : undefined);
+  const normalizeDigits = (value: string) => value.replace(/[০-৯]/g, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+  const text = normalizeDigits(chat.message);
+  const date = knownDate(text, today)
+    ?? (dateReference ? recent.map((message) => knownDate(normalizeDigits(message), today)).find(Boolean) : undefined)
+    ?? (/\b\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,}|\b\d{1,2}[/.]\d{1,2}\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d/iu.test(text) ? plan.date : undefined);
   const rawTime = text.match(/\b\d{1,2}:\d{2}\s*(?:[ap]m\b)?|\b\d{1,2}\s*[ap]m\b/iu)?.[0].trim();
   const time = rawTime ? parseTimeStr(rawTime.replace(/^(\d{1,2})(\s*[ap]m)$/iu, '$1:00$2')) : null;
   return { ...plan, date, time: time ? timeToHm(time) : undefined };
 }
 
-function alignLookup(plan: AssistantTool, chat: AssistantChat): AssistantTool {
-  const text = chat.message;
-  const specialty = specialties.find(([pattern]) => pattern.test(text))?.[1];
-  const focus = chat.focus && referenceToDoctor.test(text) ? chat.focus : undefined;
-  const reference = specialty || focus;
-  const doctorMention = reference || plan.query || /\bdr\.?\s|ডা[.:ঃ]/iu.test(text);
-  const availability = /\b(?:available|availability|open slots?|appointments? with|consultation times?|schedule for|next slots?|book (?:a|an|with))\b|খালি সময়|সময়সূচি|সিরিয়াল পাওয়া|বুক(?:িং)?\s*(?:করতে|করব)/iu.test(text);
-  const fee = /\b(?:fees?|prices?|costs?|cheapest|affordable)\b|ফি\s*(?:কত|জানতে)|কম\s*ফি|খরচ/iu.test(text);
-  const profile = /\b(?:qualifications?|experience|trained|biography)\b|যোগ্যতা|অভিজ্ঞতা/iu.test(text);
-  if (plan.tool === 'medical' && !reference) return plan;
-  if (['appointments', 'payments', 'refunds', 'support', 'request_change'].includes(plan.tool) && !specialty) return plan;
-  if (doctorMention && availability) {
-    return { ...plan, tool: 'slots', query: reference || plan.query };
+function personalLookup(text: string, query?: string): AssistantTool | undefined {
+  if (!/\b(?:my|mine)\b|আমার|নিজের/iu.test(text)) return;
+  const reference = query && /^[a-z0-9]{6}$/i.test(query) && text.toUpperCase().includes(query.toUpperCase()) ? query : undefined;
+  const visit = /\b(?:appointments?|bookings?|consultation|visits?|queue)\b|অ্যাপয়েন্টমেন্ট|বুকিং|ভিজিট|সিরিয়াল/iu.test(text);
+  if (visit && /\b(?:reschedul\w*|move|change the time)\b|সময় পরিবর্তন|পুনর্নির্ধারণ/iu.test(text)) {
+    return { tool: 'request_change', topic: 'reschedule', query: reference };
   }
-  if (reference && (specialty || fee || profile || plan.tool === 'doctors')) {
+  if (visit && /\b(?:cancel|cancellation)\b|বাতিল/iu.test(text) && !/\b(?:fees?|penalt\w*)\b|বাতিল ফি/iu.test(text)) {
+    return { tool: 'request_change', topic: 'cancellation', query: reference };
+  }
+  if (/\brefunds?\b|ফেরত|রিফান্ড/iu.test(text)) return { tool: 'refunds', query: reference };
+  if (/\b(?:support tickets?|complaints?|case updates?)\b|অভিযোগ|সহায়তা টিকিট/iu.test(text)) return { tool: 'support', query: reference };
+  const unpaid = /\b(?:unpaid|overdue|outstanding|balance due)\b|বকেয়া|অপরিশোধিত/iu.test(text);
+  if (/\b(?:payments?|bills?|balances?|invoices?)\b|পেমেন্ট|বিল/iu.test(text)) {
+    return { tool: 'payments', query: reference, view: unpaid ? 'unpaid' : undefined };
+  }
+  if (visit) {
+    const view = /\b(?:upcoming|next|future)\b|আসন্ন|পরবর্তী/iu.test(text) ? 'upcoming'
+      : /\b(?:past|previous|history|completed)\b|আগের|ইতিহাস|সম্পন্ন/iu.test(text) ? 'history' : undefined;
+    return { tool: 'appointments', query: reference, view };
+  }
+}
+
+async function alignLookup(plan: AssistantTool, chat: AssistantChat): Promise<AssistantTool> {
+  const text = chat.message;
+  const ownRecords = personalLookup(text, plan.query);
+  if (ownRecords) return ownRecords;
+  const specialty = specialties.find(([pattern]) => pattern.test(text))?.[1];
+  const namedDoctor = /\bdr\.?\s|ডা[.:ঃ]/iu.test(text);
+  const aboutHospital = /\b(?:hospital|front desk|switchboard)\b|হাসপাতাল/iu.test(text);
+  const availability = /\b(?:available|availability|open slots?|appointments? with|consultation times?|schedule for|next slots?|next available|earliest|book (?:a|an|with)|(?:can|could) i (?:see|meet|visit))\b|খালি সময়|সময়সূচি|সিরিয়াল পাওয়া|বুক(?:িং)?\s*(?:করতে|করব)/iu.test(text);
+  const fee = /\b(?:fees?|prices?|costs?|cheapest|affordable|how much)\b|ফি|খরচ|দাম/iu.test(text);
+  const profile = /\b(?:qualifications?|experience|trained|biography)\b|যোগ্যতা|অভিজ্ঞতা/iu.test(text);
+  const location = /\b(?:where|chamber|room (?:number|no)|location|address)\b|কোথায়|চেম্বার|ঠিকানা/iu.test(text);
+  const payment = /\b(?:cash|card|payment methods?|pay online)\b|নগদ|পেমেন্ট পদ্ধতি/iu.test(text);
+  const cancellation = /\b(?:cancellation fee|cancel(?:lation)? penalt(?:y|ies))\b|বাতিল ফি/iu.test(text);
+  const referential = referenceToDoctor.test(text) || ((fee || location) && /\b(?:it|that|this)\b/iu.test(text));
+  const dateFollowup = dateCue.test(text) && (text.length < 22 || /^(?:and\b|what about\b|how about\b|then\b|আর\s|তাহলে\s)/iu.test(text));
+  const hasPersonalContext = ['appointments', 'payments', 'refunds', 'support', 'request_change'].includes(plan.tool);
+  const focus = chat.focus && !aboutHospital && !namedDoctor && (referential || dateFollowup || (
+    !plan.query && (fee || availability || location || payment || dateCue.test(text) || profile)
+  )) ? chat.focus : undefined;
+  if (!specialty && !namedDoctor && (aboutHospital && location || /\b(?:hotline|switchboard|hospital phone)\b|হটলাইন/iu.test(text))) {
+    return { tool: 'hospital', topic: 'contact' };
+  }
+  if (!specialty && !namedDoctor && aboutHospital && /\b(?:services|facilities)\b|সেবা|সুবিধা/iu.test(text)) {
+    return { tool: 'hospital', topic: 'services' };
+  }
+  if (plan.tool === 'medical' && (/(?:prescrib|diagnos|dosage|medication|symptom)|ওষুধ|রোগ নির্ণয়/iu.test(text) || (!specialty && !focus && !namedDoctor))) return plan;
+  const exactDoctor = !specialty && !focus && (!aboutHospital || namedDoctor) && (
+    namedDoctor || fee || availability || location || payment || profile || plan.tool === 'doctors' || plan.tool === 'slots' || text.length < 28
+  ) ? await findDoctorMention(text, namedDoctor) : undefined;
+  if (hasPersonalContext && !specialty && !exactDoctor && !(referential && focus && payment)) return plan;
+  const reference = exactDoctor?.name || specialty || focus;
+  const doctorId = exactDoctor?.id;
+  const doctorMention = reference || plan.query || namedDoctor;
+  if (doctorMention && (availability || dateCue.test(text) && (plan.tool === 'slots' || Boolean(focus || exactDoctor)))) {
+    return { ...plan, tool: 'slots', query: reference || plan.query, doctorId };
+  }
+  if (reference && (exactDoctor || specialty || fee || profile || location || payment || plan.tool === 'doctors')) {
     return {
-      ...plan, tool: 'doctors', query: reference, topic: fee ? 'fees' : profile ? 'profile' : plan.topic,
+      ...plan, tool: 'doctors', query: reference, doctorId,
+      topic: cancellation ? 'cancellation' : fee ? 'fees' : profile ? 'profile' : payment ? 'payment' : location ? 'location' : plan.topic,
       order: /\b(?:cheapest|lowest|most affordable)\b|সবচেয়ে কম/iu.test(text) ? 'fee_asc' : plan.order,
     };
   }
@@ -154,7 +217,7 @@ export async function planAssistantLookup(chat: AssistantChat, signal: AbortSign
     });
     if (!response.ok) throw new Error('Ollama request failed');
     const data = await response.json() as { message?: { content?: string } };
-    const plan = alignLookup(toolSchema.parse(JSON.parse(data.message?.content || '')), chat);
+    const plan = await alignLookup(toolSchema.parse(JSON.parse(data.message?.content || '')), chat);
     if (plan.tool === 'doctors' || plan.tool === 'slots') {
       const filterText = [chat.message, ...chat.history.filter((turn) => turn.role === 'user').slice(-1).map((turn) => turn.content)].join(' ');
       if (!/\b(?:woman|women|female|male|man|men|lad(?:y|ies))\b|মহিলা|নারী|পুরুষ/iu.test(filterText)) plan.gender = undefined;

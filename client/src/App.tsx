@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { discardOtherConversations } from './api/assistantConversation.ts';
 import { AppLayout, PublicLayout } from './components/Layout.tsx';
 import { canonicalPageUrl } from './components/Navigation.tsx';
 import { LoadingScreen } from './components/UI.tsx';
@@ -65,6 +66,10 @@ export default function App() {
   const location = useLocation();
   const Layout = user ? AppLayout : PublicLayout;
   const cleanUrl = canonicalPageUrl(location);
+  const assistantScope = user ? user.role === 'patient' ? `patient-${user.id}-${user.is_active}` : null : 'visitor';
+  useEffect(() => {
+    if (!loading) discardOtherConversations(assistantScope);
+  }, [assistantScope, loading]);
   return (
     <Layout>
       {cleanUrl ? <Navigate to={cleanUrl} state={location.state} replace /> : <Suspense fallback={<LoadingScreen />}>
@@ -286,9 +291,9 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>}
-      {!loading && (user?.role === 'patient' || (!user && publicAssistantPath.test(location.pathname))) && (
+      {!loading && assistantScope && (user || publicAssistantPath.test(location.pathname)) && (
         <Suspense fallback={null}>
-          <PatientAssistant key={user ? `patient-${user.id}-${user.is_active}` : 'visitor'} signedIn={Boolean(user?.is_active)} />
+          <PatientAssistant key={assistantScope} scope={assistantScope} signedIn={Boolean(user?.is_active)} />
         </Suspense>
       )}
     </Layout>

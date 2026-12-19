@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import {
+  conversationLimit, readConversation, saveConversation,
+  type Answer, type ChangeRequest, type Turn,
+} from '../api/assistantConversation.ts';
 import api, { getApiErrorMessage } from '../api/api.ts';
 import { useConfirm } from '../context/ConfirmContext.tsx';
 import type { Doctor } from '../types/index.ts';
@@ -8,12 +12,7 @@ import { Icon } from './Icons.tsx';
 import type { PaymentMethod, VisitType } from './BookingFields.tsx';
 import '../styles/patient-assistant.css';
 
-type Language = 'en' | 'bn';
 type Translate = (en: string, bn: string) => string;
-type ChangeRequest = { id: string; category: 'cancel_appointment' | 'reschedule'; title: string };
-type Card = { title: string; lines: string[]; href?: string; slot?: string; doctor?: string; request?: Omit<ChangeRequest, 'title'> };
-type Answer = { text: string; cards?: Card[]; links?: { href: string; label: string }[]; language?: Language; focus?: string };
-type Turn = Answer & { role: 'user' | 'assistant' };
 type SlotOptions = { doctor: Doctor; eligible_visit_types: VisitType[]; gateway_enabled: boolean };
 type Review = { token: string; doctor: string; date: string; start: string; end: string; fee: number; consultation_time_12h: string | null };
 
@@ -69,6 +68,7 @@ function AssistantBooking({ slot, t, onClose, onBooked }: {
       const { data: receipt } = await api.post<{ id: string; reference: string; status: string; consultation_time_12h: string | null }>(
         '/assistant/bookings/confirm', { token: data.token, confirmed: true }, { signal },
       );
+      if (signal?.aborted) return;
       const pending = receipt.status === 'pending';
       const result = pending
           ? t(`Appointment ${receipt.reference} is reserved and awaiting payment.`, `অ্যাপয়েন্টমেন্ট ${receipt.reference} বুক হয়েছে। পেমেন্টের অপেক্ষায়।`)
@@ -89,7 +89,7 @@ function AssistantBooking({ slot, t, onClose, onBooked }: {
     <form className="assistant-booking" onSubmit={reviewBooking} aria-label={t('Review a booking', 'বুকিং পর্যালোচনা')}>
       <div className="assistant-booking-head">
         <strong>{options?.doctor.full_doctor_title || t('Booking details', 'বুকিংয়ের বিস্তারিত')}</strong>
-        <button type="button" className="assistant-icon" disabled={busy} onClick={onClose} aria-label={t('Close booking form', 'বুকিং ফর্ম বন্ধ করুন')}><Icon id="ic-x" /></button>
+        <button type="button" className="assistant-back" disabled={busy} onClick={onClose}>{t('Back to conversation', 'কথোপকথনে ফিরুন')}</button>
       </div>
       {error && <p className="assistant-error" role="alert">{error}</p>}
       {!options && !error && <p role="status">{t('Loading booking options…', 'বুকিংয়ের তথ্য লোড হচ্ছে…')}</p>}
@@ -150,6 +150,7 @@ function AppointmentChange({ change, t, onClose, onSent }: {
       if (!accepted || signal?.aborted) return;
       const { data } = await api.post<{ complaint: { id: number; display_code: string } }>('/complaints',
         { appointment_id: change.id, category, subject, message: reason.trim() }, { signal });
+      if (signal?.aborted) return;
       onSent({
         text: t(`Request ${data.complaint.display_code} was submitted for staff review.`, `অনুরোধ ${data.complaint.display_code} কর্মীদের পর্যালোচনার জন্য জমা হয়েছে।`),
         links: [{ href: `/complaints/${data.complaint.id}`, label: t('Track request', 'অনুরোধের অবস্থা দেখুন') }],
@@ -163,8 +164,8 @@ function AppointmentChange({ change, t, onClose, onSent }: {
 
   return (
     <form className="assistant-booking assistant-change" onSubmit={submit}>
-      <div className="assistant-booking-head"><strong>{change.title}</strong><button type="button" className="assistant-icon" disabled={busy}
-        onClick={onClose} aria-label={t('Close request form', 'অনুরোধের ফর্ম বন্ধ করুন')}><Icon id="ic-x" /></button></div>
+      <div className="assistant-booking-head"><strong>{change.title}</strong><button type="button" className="assistant-back" disabled={busy}
+        onClick={onClose}>{t('Back to conversation', 'কথোপকথনে ফিরুন')}</button></div>
       {error && <p className="assistant-error" role="alert">{error}</p>}
       <label>{t('Request type', 'অনুরোধের ধরন')}
         <select value={category} disabled={busy} onChange={(event) => setCategory(event.target.value as ChangeRequest['category'])}>
@@ -180,37 +181,38 @@ function AppointmentChange({ change, t, onClose, onSent }: {
   );
 }
 
-export default function PatientAssistant({ signedIn }: { signedIn: boolean }) {
+export default function PatientAssistant({ signedIn, scope }: { signedIn: boolean; scope: string }) {
+  const { confirm } = useConfirm();
   const [open, setOpen] = useState(false);
-  const [preferred, setPreferred] = useState<Language>();
-  const [lastLanguage, setLastLanguage] = useState<Language>('en');
-  const [focus, setFocus] = useState<string>();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [conversation, setConversation] = useState(() => readConversation(scope));
+  const { turns, preferred } = conversation;
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [slot, setSlot] = useState<string>();
   const [change, setChange] = useState<ChangeRequest>();
   const request = useRef<AbortController>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  const language = preferred ?? lastLanguage;
+  const restoreFocus = useRef(false);
+  const language = preferred ?? turns.at(-1)?.language ?? 'en';
   const t: Translate = (en, bn) => language === 'bn' ? bn : en;
-  const examples = [
-    t('What is the hospital hotline?', 'হাসপাতালের হটলাইন নম্বর কত?'),
-    t('Find a cardiologist', 'একজন হৃদরোগ বিশেষজ্ঞ খুঁজুন'),
-    signedIn ? t('Show my upcoming appointments', 'আমার পরবর্তী অ্যাপয়েন্টমেন্ট দেখান') : t('When is the outpatient clinic open?', 'বহির্বিভাগ কখন খোলা থাকে?'),
-  ];
+  const canClear = Boolean(turns.length || draft || slot || change);
 
+  useEffect(() => saveConversation(scope, conversation), [scope, conversation]);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (restoreFocus.current) launcher.current?.focus();
+      restoreFocus.current = false;
+      return;
+    }
     input.current?.focus();
     function dismiss(event: KeyboardEvent) {
       if (event.key !== 'Escape' || document.getElementById('gh-confirm-title')) return;
+      restoreFocus.current = true;
       setOpen(false);
-      launcher.current?.focus();
     }
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
@@ -220,8 +222,31 @@ export default function PatientAssistant({ signedIn }: { signedIn: boolean }) {
   }, [open, turns, busy, error]);
 
   function close() {
+    restoreFocus.current = true;
     setOpen(false);
-    launcher.current?.focus();
+  }
+
+  function appendTurn(turn: Turn) {
+    setConversation((current) => ({ ...current, turns: [...current.turns, turn].slice(-conversationLimit) }));
+  }
+
+  async function clearConversation() {
+    if (!canClear || !await confirm({
+      title: t('Clear conversation?', 'কথোপকথন মুছে ফেলবেন?'),
+      message: t('This will delete the messages saved in this tab.', 'এই ট্যাবে সংরক্ষিত বার্তাগুলো মুছে যাবে।'),
+      confirmText: t('Clear conversation', 'কথোপকথন মুছুন'),
+      cancelText: t('Cancel', 'ফিরে যান'),
+      type: 'danger',
+    })) return;
+    request.current?.abort();
+    request.current = null;
+    setConversation({ turns: [], preferred });
+    setDraft('');
+    setError('');
+    setBusy(false);
+    setSlot(undefined);
+    setChange(undefined);
+    input.current?.focus();
   }
 
   async function send(message: string) {
@@ -229,24 +254,24 @@ export default function PatientAssistant({ signedIn }: { signedIn: boolean }) {
     if (!content || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    const history = turns.slice(-4).map((turn) => ({
+    const previous = turns.at(-1);
+    const retry = previous?.role === 'user' && previous.text === content;
+    const history = (retry ? turns.slice(0, -1) : turns).slice(-6).map((turn) => ({
       role: turn.role,
-      content: turn.text.slice(0, 300),
+      content: turn.text.slice(0, 480),
     }));
-    setTurns((previous) => [...previous.slice(-39), { role: 'user', text: content }]);
+    const focus = turns.slice().reverse().find((turn) => turn.role === 'assistant' && turn.focus)?.focus;
+    const messageLanguage = preferred ?? (/\p{Script=Bengali}/u.test(content) ? 'bn' : 'en');
+    if (!retry) appendTurn({ role: 'user', text: content, language: messageLanguage });
     setDraft('');
     setError('');
     setBusy(true);
     try {
       const { data } = await api.post<Answer>('/assistant/chat', { message: content, history, focus, language: preferred }, { signal: controller.signal });
-      setLastLanguage(data.language ?? language);
-      if (data.focus) setFocus(data.focus);
-      setTurns((previous) => [...previous, { ...data, role: 'assistant' }]);
+      if (!controller.signal.aborted) appendTurn({ ...data, role: 'assistant', language: data.language ?? messageLanguage });
     } catch (err) {
       if (!controller.signal.aborted) {
-        const bn = preferred === 'bn' || (!preferred && /\p{Script=Bengali}/u.test(content));
-        setLastLanguage(bn ? 'bn' : 'en');
-        setError(bn ? 'সহায়কটি এখন উত্তর দিতে পারছে না। আবার চেষ্টা করুন অথবা হাসপাতালের সঙ্গে যোগাযোগ করুন।'
+        setError(messageLanguage === 'bn' ? 'এই মুহূর্তে উত্তর দেওয়া যাচ্ছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
           : getApiErrorMessage(err, 'The assistant is temporarily unavailable. Please try again.'));
         setDraft((previous) => previous || content);
       }
@@ -258,23 +283,32 @@ export default function PatientAssistant({ signedIn }: { signedIn: boolean }) {
 
   return createPortal(
     <div className="patient-assistant" lang={language}>
-      <button ref={launcher} type="button" className="assistant-launch" onClick={() => open ? close() : setOpen(true)}
-        aria-expanded={open} aria-controls="patient-assistant-panel">
-        <Icon id={open ? 'ic-x' : 'ic-chat'} />
-        <span>{t('Ask Green Hospital', 'গ্রিন হাসপাতালকে জিজ্ঞাসা করুন')}</span>
+      <button ref={launcher} type="button" className="assistant-launch" onClick={() => setOpen(true)} hidden={open}
+        aria-haspopup="dialog" aria-expanded={open} aria-controls="patient-assistant-panel">
+        <span className="assistant-launch-mark"><Icon id="ic-chat" /></span>
+        <span lang="en">Green Hospital AI</span>
       </button>
       <section id="patient-assistant-panel" className="assistant-panel" role="dialog" aria-labelledby="assistant-title" hidden={!open}>
         <header className="assistant-header">
           <span className="assistant-avatar"><Icon id="ic-chat" /></span>
-          <div><h2 id="assistant-title">{t('Green Hospital Assistant', 'গ্রিন হাসপাতাল সহায়ক')}</h2><p>{t('Local AI · English & বাংলা', 'লোকাল এআই · বাংলা ও ইংরেজি')}</p></div>
-          <button type="button" className="assistant-language" onClick={() => setPreferred(language === 'en' ? 'bn' : 'en')}
-            aria-label={t('Switch to Bangla', 'ইংরেজিতে পরিবর্তন করুন')}>{t('বাংলা', 'English')}</button>
-          <button type="button" className="assistant-icon" aria-label={t('Close assistant', 'সহায়ক বন্ধ করুন')} onClick={close}><Icon id="ic-x" /></button>
+          <h2 id="assistant-title" lang="en">Green Hospital AI</h2>
+          <div className="assistant-controls">
+            <button type="button" className="assistant-language"
+              onClick={() => setConversation((current) => ({ ...current, preferred: language === 'en' ? 'bn' : 'en' }))}
+              aria-label={t('Switch to Bangla', 'ইংরেজিতে পরিবর্তন করুন')} lang={t('bn', 'en')}>{t('বাংলা', 'English')}</button>
+            <button type="button" className="assistant-icon" title={t('Clear conversation', 'কথোপকথন মুছুন')}
+              aria-label={t('Clear conversation', 'কথোপকথন মুছুন')} disabled={!canClear} onClick={() => void clearConversation()}>
+              <Icon id="ic-trash" />
+            </button>
+            <button type="button" className="assistant-icon" aria-label={t('Close conversation', 'কথোপকথন বন্ধ করুন')} onClick={close}><Icon id="ic-x" /></button>
+          </div>
         </header>
         <div ref={transcript} className="assistant-transcript" role="log" aria-label={t('Conversation', 'কথোপকথন')} aria-live="polite" tabIndex={0}>
-          <div className="assistant-bubble assistant-bubble-ai">{t('Ask me about doctors, consultation fees, available visits, or contacting the hospital.', 'চিকিৎসক, পরামর্শের ফি, খালি সময় বা হাসপাতালের যোগাযোগ সম্পর্কে জিজ্ঞাসা করুন।')}</div>
-          {!turns.length && <div className="assistant-examples">
-            {examples.map((example) => <button key={example} type="button" onClick={() => void send(example)}>{example}</button>)}
+          {!turns.length && <div className="assistant-empty">
+            <h3>{t('How can we help?', 'কীভাবে সাহায্য করতে পারি?')}</h3>
+            <p>{signedIn
+              ? t('Find a doctor, check available appointments, or get help with an existing booking.', 'চিকিৎসক খুঁজুন, খালি সময় দেখুন বা আপনার বুকিং নিয়ে সহায়তা নিন।')
+              : t('Find a doctor, check appointment availability, or ask about hospital services.', 'চিকিৎসক খুঁজুন, খালি সময় দেখুন বা হাসপাতালের সেবা সম্পর্কে জানুন।')}</p>
           </div>}
           {turns.map((turn, index) => (
             <div key={index} className={`assistant-turn assistant-turn-${turn.role}`} lang={turn.language}>
@@ -288,35 +322,41 @@ export default function PatientAssistant({ signedIn }: { signedIn: boolean }) {
                     {card.request && <button type="button" disabled={Boolean(slot || change)} onClick={() => {
                       if (card.request) setChange({ ...card.request, title: card.title });
                     }}>{t('Request a change', 'পরিবর্তনের অনুরোধ করুন')}</button>}
-                    {card.href && <Link to={card.href} onClick={close}>{card.href.startsWith('/login') ? t('Sign in to book', 'বুক করতে লগইন করুন') : t('Open details', 'বিস্তারিত দেখুন')}</Link>}
+                    {card.href && <Link to={card.href} onClick={() => setOpen(false)}>{card.href.startsWith('/login') ? t('Sign in to book', 'বুক করতে লগইন করুন') : t('View details', 'বিস্তারিত দেখুন')}</Link>}
                     {card.doctor && card.href?.startsWith('/doctors/') && <button type="button" disabled={busy}
                       onClick={() => void send(t(`Show available times for ${card.doctor}`, `${card.doctor}-এর খালি সময় দেখান`))}>{t('Available times', 'খালি সময়')}</button>}
                   </div>
                 </article>
               ))}
               {!!turn.links?.length && <div className="assistant-links">
-                {turn.links.map((link) => <Link key={link.href} to={link.href} onClick={close}>{link.label} <Icon id="ic-arrow" /></Link>)}
+                {turn.links.map((link) => <Link key={link.href} to={link.href} onClick={() => setOpen(false)}>{link.label} <Icon id="ic-arrow" /></Link>)}
               </div>}
             </div>
           ))}
-          {busy && <div className="assistant-bubble assistant-bubble-ai" role="status">{t('Checking hospital information…', 'হাসপাতালের তথ্য খোঁজা হচ্ছে…')}</div>}
-          {error && <div className="assistant-error" role="alert">{error} <Link to="/contact" onClick={close}>{t('Contact the hospital', 'হাসপাতালে যোগাযোগ করুন')}</Link></div>}
+          {busy && <div className="assistant-bubble assistant-bubble-ai">{t('Checking hospital information…', 'হাসপাতালের তথ্য খোঁজা হচ্ছে…')}</div>}
+          {error && <div className="assistant-error" role="alert">{error} <Link to="/contact" onClick={() => setOpen(false)}>{t('Contact the hospital', 'হাসপাতালে যোগাযোগ করুন')}</Link></div>}
         </div>
         {signedIn && slot && <AssistantBooking key={slot} slot={slot} t={t} onClose={() => setSlot(undefined)} onBooked={(answer) => {
-          setTurns((previous) => [...previous, { ...answer, role: 'assistant' }]);
+          appendTurn({ ...answer, role: 'assistant', language });
           setSlot(undefined);
           window.dispatchEvent(new Event('gh:appointment-booked'));
           input.current?.focus();
         }} />}
         {signedIn && change && <AppointmentChange key={change.id} change={change} t={t} onClose={() => setChange(undefined)} onSent={(answer) => {
-          setTurns((previous) => [...previous, { ...answer, role: 'assistant' }]);
+          appendTurn({ ...answer, role: 'assistant', language });
           setChange(undefined);
           input.current?.focus();
         }} />}
         <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
-          <input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={700}
-            aria-label={t('Your message', 'আপনার বার্তা')} placeholder={t('Ask about Green Hospital…', 'গ্রিন হাসপাতাল সম্পর্কে লিখুন…')} />
-          <button className="assistant-primary" type="submit" disabled={busy || !draft.trim()} aria-label={t('Send message', 'বার্তা পাঠান')}><Icon id="ic-arrow" /></button>
+          <textarea ref={input} rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={700}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void send(draft);
+              }
+            }}
+            aria-label={t('Your message', 'আপনার বার্তা')} placeholder={t('Type your question…', 'আপনার প্রশ্ন লিখুন…')} />
+          <button className="assistant-primary" type="submit" disabled={busy || !draft.trim()} aria-label={t('Send message', 'বার্তা পাঠান')}><Icon id="ic-send" /></button>
         </form>
       </section>
     </div>,

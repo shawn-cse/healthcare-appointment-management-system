@@ -285,6 +285,27 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
         .send({ message: 'What are their fees?', focus: 'Cardiology' }).expect(200);
       expect(followUp.body.cards).toHaveLength(2);
 
+      plan = { tool: 'unknown', query: 'incorrect' };
+      const shortFollowUp = await request(app).post('/api/assistant/chat')
+        .send({ message: 'How much does it cost?', focus: 'Karim' }).expect(200);
+      expect(shortFollowUp.body.cards[0].lines.join(' ')).toContain('1,475');
+      const sameDay = await request(app).post('/api/assistant/chat').send({
+        message: 'What about that day?', focus: 'Karim',
+        history: [
+          { role: 'user', content: `Could I see Dr. Karim on ${dateToIso(futureDate)}?` },
+          { role: 'assistant', content: 'His appointment options.' },
+          { role: 'user', content: 'What is his consultation fee?' },
+        ],
+      }).expect(200);
+      expect(sameDay.body.cards[0].lines[0]).toContain(dateToIso(futureDate));
+      const contact = await request(app).post('/api/assistant/chat')
+        .send({ message: 'Where is the hospital located?', focus: 'Karim' }).expect(200);
+      expect(contact.body.text).toContain(env.hospitalAddress);
+      plan = { tool: 'hospital', topic: 'contact' };
+      const namedDoctor = await request(app).post('/api/assistant/chat').set('Authorization', `Bearer ${patientToken}`)
+        .send({ message: 'What is the consultation fee for Dr. Karim Doctor?' }).expect(200);
+      expect(namedDoctor.body.cards[0].lines.join(' ')).toContain('1,475');
+
       plan = { tool: 'slots', query: 'Karim', date: '2099-01-01', time: '22:00' };
       const slots = await ask('Show open sessions for Karim').expect(200);
       expect(slots.body.cards[0].href).toContain('/login/patient?next=');
@@ -299,7 +320,7 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
       await ask('Hospital details').set('Authorization', `Bearer ${receptionToken}`).expect(403);
       await ask('Hospital details').set('Authorization', 'Bearer invalid').expect(401);
       await ask('x'.repeat(701)).expect(400);
-      expect(model).toHaveBeenCalledTimes(6);
+      expect(model).toHaveBeenCalledTimes(10);
       await request(app).get('/api/health').expect(200);
     } finally {
       vi.unstubAllGlobals();
@@ -320,6 +341,13 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
       expect((await ask(patientToken).expect(200)).body.cards).toEqual([]);
       expect((await ask(otherPatientToken).expect(200)).body.cards[0].title).toContain(existing.reference);
       expect((await ask(otherPatientToken).expect(200)).text).not.toContain(otherPatientUser.phone);
+      plan.tool = 'hospital';
+      delete plan.query;
+      const upcoming = await request(app).post('/api/assistant/chat').set('Authorization', `Bearer ${otherPatientToken}`)
+        .send({ message: 'Show my upcoming appointments' }).expect(200);
+      expect(upcoming.body.cards[0].title).toContain(existing.reference);
+      plan.tool = 'appointments';
+      plan.query = existing.reference;
       await prisma.user.update({ where: { id: otherPatientUser.id }, data: { isActive: false } });
       expect((await ask(otherPatientToken).expect(200)).body.cards).toBeUndefined();
 

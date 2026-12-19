@@ -42,9 +42,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const res = await api.get<{ user: User }>('/auth/me');
+      if (localStorage.getItem('gh_token') !== token) return null;
       setUserState(res.data.user);
       return res.data.user;
     } catch {
+      const current = localStorage.getItem('gh_token');
+      if (current && current !== token) return null;
       localStorage.removeItem('gh_token');
       setUserState(null);
       return null;
@@ -61,11 +64,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void refreshMe();
       }
     };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== 'gh_token' || event.storageArea !== localStorage) return;
+      setUser(null);
+      setLoading(true);
+      void refreshMe().finally(() => setLoading(false));
+    };
     window.addEventListener('gh:unauthorized', onUnauth);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('gh:unauthorized', onUnauth);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
     };
   }, [refreshMe]);
 
