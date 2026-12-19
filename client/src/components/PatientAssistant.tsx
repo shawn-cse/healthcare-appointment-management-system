@@ -260,7 +260,7 @@ export default function PatientAssistant({ signedIn, scope }: { signedIn: boolea
       role: turn.role,
       content: turn.text.slice(0, 480),
     }));
-    const focus = turns.slice().reverse().find((turn) => turn.role === 'assistant' && turn.focus)?.focus;
+    const focus = turns.slice().reverse().find((turn) => turn.role === 'assistant')?.focus;
     const messageLanguage = preferred ?? (/\p{Script=Bengali}/u.test(content) ? 'bn' : 'en');
     if (!retry) appendTurn({ role: 'user', text: content, language: messageLanguage });
     setDraft('');

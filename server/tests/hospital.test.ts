@@ -320,15 +320,16 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
       await ask('Hospital details').set('Authorization', `Bearer ${receptionToken}`).expect(403);
       await ask('Hospital details').set('Authorization', 'Bearer invalid').expect(401);
       await ask('x'.repeat(701)).expect(400);
-      expect(model).toHaveBeenCalledTimes(10);
+      expect(model).toHaveBeenCalledTimes(9);
       await request(app).get('/api/health').expect(200);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('greets visitors and asks which doctor they need before querying the live directory', async () => {
-    const model = vi.fn(async () => Response.json({ message: { content: '{"tool":"hospital","topic":"contact"}' } }));
+  it('answers common questions with the right facts and clarifies an incomplete model lookup', async () => {
+    let plan: Record<string, string> = { tool: 'hospital', topic: 'contact' };
+    const model = vi.fn(async () => Response.json({ message: { content: JSON.stringify(plan) } }));
     vi.stubGlobal('fetch', model);
     try {
       await prisma.user.create({
@@ -336,18 +337,35 @@ describe('Green Hospital TypeScript + SQLite Integration Suite', () => {
       });
       const signedIn = await request(app).post('/api/auth/login')
         .send({ identifier: 'assistant.patient', password: 'securePatient123!', portal: 'patient' }).expect(200);
-      const ask = (message: string) => request(app).post('/api/assistant/chat')
-        .set('Authorization', `Bearer ${signedIn.body.token}`).send({ message }).expect(200);
+      const ask = (message: string, history?: Array<{ role: string; content: string }>) => request(app).post('/api/assistant/chat')
+        .set('Authorization', `Bearer ${signedIn.body.token}`).send({ message, history }).expect(200);
       const greeting = await request(app).post('/api/assistant/chat').send({ message: 'hello hi' }).expect(200);
       expect(greeting.body.text).toBe('Hello. How can I help you today?');
       expect((await ask('find doctor for me')).body.text).toBe('Which specialty or doctor are you looking for?');
       expect((await ask('হ্যালো')).body).toMatchObject({ language: 'bn', text: 'স্বাগতম। আজ আপনাকে কীভাবে সাহায্য করতে পারি?' });
       expect((await ask('একজন ডাক্তার খুঁজে দিন')).body.links[0].href).toBe('/doctors');
+      expect((await ask('bye')).body.text).toBe('Goodbye. Take care.');
+      expect((await ask('how many department here')).body.text).toBe('The public directory lists 1 department.');
+      expect((await ask('location')).body.text).toContain(env.hospitalAddress);
+      await prisma.user.create({ data: { username: 'inactive.employee', role: 'receptionist', isActive: false, password: patientUser.password } });
+      const headcount = await ask('how many staff here');
+      expect(headcount.body.text).toContain('4 active accounts');
+      expect(headcount.text).not.toContain('inactive.employee');
+      expect(headcount.text).not.toContain(receptionUser.email);
+      const visit = await ask('What is your address and when do you close?');
+      expect(visit.body.text).toContain(env.hospitalAddress);
+      expect(visit.body.text).toContain('10:00 PM');
+      const specialtyCount = await ask('How many doctors are in Cardiology?');
+      expect(specialtyCount.body.text).toContain('2 doctors in that specialty');
+      const followUp = await ask('And receptionists?', [{ role: 'user', content: 'How many employees are there?' }]);
+      expect(followUp.body.text).toContain('1 active receptionist.');
       expect(model).not.toHaveBeenCalled();
       const result = await ask('Cardiologist');
       expect(result.body.focus).toBe('Cardiology');
       expect(result.body.cards[0].title).toContain('Karim Doctor');
       expect(model).toHaveBeenCalledOnce();
+      plan = { tool: 'hospital' };
+      expect((await ask('Where do I leave my bicycle?')).body.text).toMatch(/^What would you like me to check\?/);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -3,7 +3,7 @@ import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { HttpError } from '../middleware/error.js';
 import { slotBookingStats, validateSlotForBooking } from './appointments.js';
-import type { AssistantTool } from './assistantModel.js';
+import type { AssistantTool, HospitalFact } from './assistantModel.js';
 import { appointmentStart, sessionAvailability } from './sessionPlanning.js';
 import { dateToIso, localTodayDate, parseIsoDate, parseTimeStr, timeTo12h } from '../utils/dateTime.js';
 
@@ -33,6 +33,8 @@ const publicDoctor: Prisma.DoctorProfileWhereInput = {
     { OR: [{ chamberId: null }, { chamber: { isActive: true } }] },
   ],
 };
+const publicDepartment: Prisma.DepartmentWhereInput = { isActive: true, doctors: { some: publicDoctor } };
+const activeStaff: Prisma.UserWhereInput = { isActive: true, role: { in: ['doctor', 'receptionist', 'admin'] } };
 const doctorNameFields = { firstName: true, lastName: true, username: true } as const;
 export function assistantDoctorName(doctor: { titlePrefix: string; user: { firstName: string; lastName: string; username: string } }) {
   const name = [doctor.user.firstName, doctor.user.lastName].filter(Boolean).join(' ') || doctor.user.username;
@@ -56,6 +58,44 @@ function queryTerms(query = '') {
 
 function doctorWords(value: string) {
   return value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+const departmentSearchWords = new Set([
+  'a', 'an', 'and', 'are', 'can', 'clinic', 'department', 'do', 'for', 'green', 'handle', 'have', 'hospital',
+  'in', 'is', 'me', 'of', 'please', 'related', 'specialize', 'specialty', 'the', 'to', 'treat', 'what', 'where',
+  'which', 'who', 'you', 'your',
+]);
+
+export async function findPublicDepartmentMention(message: string, searchDescriptions = false) {
+  const words = ` ${doctorWords(message).join(' ')} `;
+  const departments = await prisma.department.findMany({
+    where: publicDepartment,
+    select: { name: true, slug: true, description: true },
+  });
+  const named = departments.sort((a, b) => b.name.length - a.name.length).find(({ name, slug }) =>
+    [name, slug].some((value) => words.includes(` ${doctorWords(value).join(' ')} `)));
+  if (named || !searchDescriptions) return named?.name;
+  const stem = (word: string) => word.length >= 5 ? word.replace(/s$/u, '') : word;
+  const terms = doctorWords(message).map(stem).filter((word) => word.length >= 3 && !departmentSearchWords.has(word));
+  if (!terms.length) return;
+  const matches = departments.filter(({ description }) => {
+    const keywords = new Set(doctorWords(description).map(stem));
+    return terms.every((term) => keywords.has(term));
+  });
+  return matches.length === 1 ? matches[0].name : undefined;
+}
+
+async function matchingDepartmentIds(query: string, where: Prisma.DepartmentWhereInput) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [];
+  const departments = await prisma.department.findMany({
+    where: { ...where, name: { startsWith: normalized } },
+    select: { id: true, name: true },
+  });
+  return departments.filter(({ name }) => {
+    const candidate = name.toLowerCase();
+    return candidate === normalized || candidate.startsWith(`${normalized} `);
+  }).map(({ id }) => id);
 }
 
 export async function findDoctorMention(text: string, allowSingleName: boolean) {
@@ -90,14 +130,9 @@ export async function findDoctorMention(text: string, allowSingleName: boolean) 
 
 async function matchingDoctors(plan: AssistantTool) {
   const terms = queryTerms(plan.query);
-  const query = plan.query?.toLowerCase();
-  const departments = query && plan.doctorId === undefined
-    ? await prisma.department.findMany({ where: { isActive: true, name: { startsWith: query } }, select: { id: true, name: true } })
+  const departmentIds = plan.query && plan.doctorId === undefined
+    ? await matchingDepartmentIds(plan.query, { isActive: true })
     : [];
-  const departmentIds = departments.filter(({ name }) => {
-    const normalized = name.toLowerCase();
-    return normalized === query || normalized.startsWith(`${query} `);
-  }).map(({ id }) => id);
   const where: Prisma.DoctorProfileWhereInput = {
     AND: [
       publicDoctor,
@@ -120,15 +155,17 @@ async function matchingDoctors(plan: AssistantTool) {
 const doctorLink = (id: bigint) => `/doctors/${id}`;
 const taka = (amount: unknown) => `৳${Number(amount).toLocaleString('en-BD')}`;
 const paymentName = (value: string, t: Localize) => value === 'cash' ? t('Reception counter', 'রিসেপশন কাউন্টার') : t('Online', 'অনলাইন');
+const quantity = (count: number, singular: string) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
 async function doctorAnswer(plan: AssistantTool, t: Localize): Promise<Answer> {
   const doctors = await matchingDoctors(plan);
   const cards = doctors.slice(0, 6).map((d): Card => {
     const name = assistantDoctorName(d);
     const lines = [[d.department?.name, d.designation].filter(Boolean).join(' · ')];
+    const detailed = doctors.length === 1 && !plan.topic;
     const fees = [
       t(`First visit ${taka(d.initialFee)}`, `প্রথম ভিজিট ${taka(d.initialFee)}`),
-      ...(plan.topic === 'fees' ? [
+      ...(plan.topic === 'fees' || detailed ? [
         t(`Follow-up ${taka(d.followupFee)} (within ${d.followupWithinDays} days of an eligible visit)`, `ফলো-আপ ${taka(d.followupFee)} (যোগ্য ভিজিটের ${d.followupWithinDays} দিনের মধ্যে)`),
         t(`Report review ${taka(d.reportFee)} (within ${d.reportWithinDays} days of an eligible visit)`, `রিপোর্ট পর্যালোচনা ${taka(d.reportFee)} (যোগ্য ভিজিটের ${d.reportWithinDays} দিনের মধ্যে)`),
       ] : []),
@@ -156,16 +193,40 @@ async function doctorAnswer(plan: AssistantTool, t: Localize): Promise<Answer> {
         .map((method) => paymentName(method.trim(), t)).join(' · '));
     } else {
       lines.push(...fees);
-      if (plan.topic === 'profile') {
+      if (plan.topic === 'profile' || detailed) {
         lines.push(d.qualifications.slice(0, 220), d.institute, ...(d.experienceYears ? [t(`${d.experienceYears} years of experience`, `${d.experienceYears} বছরের অভিজ্ঞতা`)] : []));
+      }
+      if (detailed) {
+        if (d.chamber?.roomNumber) {
+          lines.push([d.chamber.roomNumber, d.chamber.floor, d.chamber.building].filter(Boolean).join(' · '));
+        }
+        const methods = d.acceptedPaymentMethods.split(',').filter((method) => ['cash', 'online'].includes(method.trim()))
+          .map((method) => paymentName(method.trim(), t)).join(' · ');
+        if (methods) lines.push(t(`Payment: ${methods}`, `পেমেন্ট: ${methods}`));
       }
     }
     return { title: name, lines: lines.filter(Boolean), href: doctorLink(d.id), doctor: name };
   });
+  let text = cards.length
+    ? t('Here’s what I found in the current doctor directory.', 'বর্তমান চিকিৎসক তালিকায় যা পেয়েছি।')
+    : t('I couldn’t find a matching doctor. Try a shorter name or another specialty.', 'মিল আছে এমন চিকিৎসক পাইনি। সংক্ষিপ্ত নাম বা অন্য বিভাগ দিয়ে চেষ্টা করুন।');
+  if (!cards.length) {
+    const activeDepts = await prisma.department.findMany({ where: publicDepartment, select: { name: true }, orderBy: { name: 'asc' }, take: 8 });
+    if (activeDepts.length) {
+      text += ' ' + t(
+        `Available specialties include: ${activeDepts.map((d) => d.name).join(', ')}.`,
+        `বর্তমান বিভাগগুলোর মধ্যে রয়েছে: ${activeDepts.map((d) => d.name).join(', ')}।`,
+      );
+    }
+  }
+  if (plan.urgent) {
+    text = t(
+      `If this is an emergency (such as severe chest pain or trouble breathing), please go to our 24/7 Emergency Wing or call ${env.hospitalPhone} immediately. `,
+      `এটি যদি জরুরি অবস্থা হয় (যেমন তীব্র বুকে ব্যথা বা শ্বাসকষ্ট), অনুগ্রহ করে সাথে সাথে আমাদের ২৪/৭ জরুরি বিভাগে যান বা ${env.hospitalPhone} নম্বরে কল করুন। `,
+    ) + text;
+  }
   return {
-    text: cards.length
-      ? t('Here’s what I found in the current doctor directory.', 'বর্তমান চিকিৎসক তালিকায় যা পেয়েছি।')
-      : t('I couldn’t find a matching doctor. Try a shorter name or another specialty.', 'মিল আছে এমন চিকিৎসক পাইনি। সংক্ষিপ্ত নাম বা অন্য বিভাগ দিয়ে চেষ্টা করুন।'),
+    text,
     focus: doctors.length === 1 ? assistantDoctorName(doctors[0]).slice(0, 96) : doctors.length ? plan.query : undefined,
     cards, links: [{ href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') }],
   };
@@ -207,10 +268,33 @@ async function slotAnswer(plan: AssistantTool, t: Localize, signedIn: boolean): 
     });
     if (cards.length === 5) break;
   }
+  let nextDateHint = '';
+  if (!cards.length && date && doctors.length) {
+    const upcoming = await prisma.appointmentSlot.findMany({
+      where: { doctorId: { in: doctors.map(({ id }) => id) }, isOpen: true, date: { gte: today } },
+      include: {
+        doctor: { include: { user: { select: { ...doctorNameFields, isActive: true } }, department: { select: { isActive: true } }, chamber: { select: { isActive: true, roomNumber: true } } } },
+        ...slotBookingStats,
+      },
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
+      take: 30,
+    });
+    for (const slot of upcoming) {
+      try { validateSlotForBooking(slot); } catch { continue; }
+      const { remaining } = sessionAvailability(slot, slot._count.appointments, slot.appointments);
+      if (remaining !== 0) {
+        nextDateHint = ' ' + t(
+          `The next available session is on ${dateToIso(slot.date)}.`,
+          `পরবর্তী খালি সেশন রয়েছে ${dateToIso(slot.date)} তারিখে।`,
+        );
+        break;
+      }
+    }
+  }
   return {
     text: cards.length
       ? t('These sessions are currently open for online booking. Choose a time to review the visit.', 'এই সেশনগুলো এখন অনলাইন বুকিংয়ের জন্য খোলা। বিস্তারিত দেখতে একটি সময় বেছে নিন।')
-      : t('I found no open online slots for that search. Try another date or check the doctor’s schedule.', 'এই খোঁজে কোনো খালি অনলাইন স্লট পাইনি। অন্য তারিখ চেষ্টা করুন বা চিকিৎসকের সময়সূচি দেখুন।'),
+      : t('I found no open online slots for that search. Try another date or check the doctor’s schedule.', 'এই খোঁজে কোনো খালি অনলাইন স্লট পাইনি। অন্য তারিখ চেষ্টা করুন বা চিকিৎসকের সময়সূচি দেখুন।') + nextDateHint,
     focus: doctors.length === 1 ? assistantDoctorName(doctors[0]).slice(0, 96) : doctors.length ? plan.query : undefined,
     cards, links: [{ href: doctors.length === 1 ? doctorLink(doctors[0].id) : '/doctors', label: t('Check schedules', 'সময়সূচি দেখুন') }],
   };
@@ -292,43 +376,122 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
   const contact = { href: '/contact', label: t('Hours and contact', 'সময় ও যোগাযোগ') };
   switch (plan.tool) {
     case 'hospital': {
-      if (plan.topic === 'count') {
-        const [doctors, departments] = await Promise.all([
-          prisma.doctorProfile.count({ where: publicDoctor }),
-          prisma.department.count({ where: { isActive: true, doctors: { some: publicDoctor } } }),
-        ]);
-        return { text: t(`The current public directory lists ${doctors} doctors across ${departments} specialties.`, `বর্তমান প্রকাশিত তালিকায় ${departments}টি বিভাগে ${doctors} জন চিকিৎসক রয়েছেন।`), links: [contact] };
+      const byTopic: Partial<Record<NonNullable<AssistantTool['topic']>, HospitalFact[]>> = {
+        contact: ['hotline', 'address'], location: ['address'], hours: ['hours'], services: ['services'],
+        count: ['doctor_count', 'department_count'],
+      };
+      const facts = new Set(plan.facts ?? (plan.topic ? byTopic[plan.topic] : []));
+      if (!facts.size) return clarifyAnswer(t);
+      const [departmentIds, departments, staff, receptionists] = await Promise.all([
+        facts.has('doctor_count') && plan.query ? matchingDepartmentIds(plan.query, publicDepartment) : undefined,
+        facts.has('department_count') ? prisma.department.count({ where: publicDepartment }) : undefined,
+        facts.has('staff_count') ? prisma.user.count({ where: activeStaff }) : undefined,
+        facts.has('receptionist_count') ? prisma.user.count({ where: { isActive: true, role: 'receptionist' } }) : undefined,
+      ]);
+      const doctors = facts.has('doctor_count') && (!plan.query || departmentIds?.length)
+        ? await prisma.doctorProfile.count({
+          where: departmentIds ? { AND: [publicDoctor, { departmentId: { in: departmentIds } }] } : publicDoctor,
+        })
+        : undefined;
+      const details: string[] = [];
+      if (facts.has('address')) details.push(t(`${env.hospitalName} is located at ${env.hospitalAddress}.`, `${env.hospitalName}-এর ঠিকানা ${env.hospitalAddress}।`));
+      if (facts.has('hotline')) details.push(t(`The 24/7 hotline is ${env.hospitalPhone}.`, `২৪/৭ হটলাইন ${env.hospitalPhone}।`));
+      if (facts.has('hours')) details.push(t('Outpatient clinics are open daily from 8:00 AM to 10:00 PM. The emergency wing is open 24/7. Individual doctors have their own schedules.', 'বহির্বিভাগ প্রতিদিন সকাল ৮টা থেকে রাত ১০টা পর্যন্ত খোলা। জরুরি বিভাগ ২৪/৭ খোলা। চিকিৎসকদের সময়সূচি আলাদা।'));
+      if (facts.has('services')) details.push(t(`${env.hospitalName} offers outpatient specialist consultations, diagnostics and 24/7 emergency care.`, `${env.hospitalName}-এ বিশেষজ্ঞ বহির্বিভাগ, ডায়াগনস্টিক সেবা ও ২৪/৭ জরুরি বিভাগ রয়েছে।`));
+      if (departments !== undefined) details.push(t(`The public directory lists ${quantity(departments, 'department')}.`, `প্রকাশিত তালিকায় ${departments}টি বিভাগ রয়েছে।`));
+      if (doctors !== undefined) {
+        details.push(plan.query
+          ? t(`The public directory lists ${quantity(doctors, 'doctor')} in that specialty.`, `প্রকাশিত তালিকায় ওই বিভাগে ${doctors} জন চিকিৎসক রয়েছেন।`)
+          : t(`The public directory lists ${quantity(doctors, 'doctor')}.`, `প্রকাশিত তালিকায় ${doctors} জন চিকিৎসক রয়েছেন।`));
+      } else if (facts.has('doctor_count')) {
+        details.push(t('Which specialty would you like me to check?', 'কোন বিভাগের চিকিৎসকের সংখ্যা জানতে চান?'));
       }
-      if (plan.topic === 'services' || !plan.topic) return {
-        text: t(`${env.hospitalName} offers outpatient specialist consultations, diagnostics and 24/7 emergency care.`, `${env.hospitalName}-এ বিশেষজ্ঞ বহির্বিভাগ, ডায়াগনস্টিক সেবা ও ২৪/৭ জরুরি বিভাগ রয়েছে।`),
-        links: [{ href: '/about', label: t('About the hospital', 'হাসপাতাল সম্পর্কে') }, contact],
-      };
-      return {
-        text: plan.topic === 'hours'
-          ? t('Outpatient clinics are open daily from 8:00 AM to 10:00 PM. The emergency wing is open 24/7. Individual doctors have their own schedules.', 'বহির্বিভাগ প্রতিদিন সকাল ৮টা থেকে রাত ১০টা পর্যন্ত খোলা। জরুরি বিভাগ ২৪/৭ খোলা। চিকিৎসকদের সময়সূচি আলাদা।')
-          : t(`The ${env.hospitalName} 24/7 hotline is ${env.hospitalPhone}. Address: ${env.hospitalAddress}.`, `${env.hospitalName}-এর ২৪/৭ হটলাইন ${env.hospitalPhone}। ঠিকানা: ${env.hospitalAddress}।`),
-        links: [contact],
-      };
+      if (staff !== undefined) details.push(t(`The staff directory has ${quantity(staff, 'active account')} across doctors, receptionists, and administrators.`, `চিকিৎসক, রিসেপশনিস্ট ও প্রশাসক মিলিয়ে ${staff}টি সক্রিয় কর্মী অ্যাকাউন্ট আছে।`));
+      if (receptionists !== undefined) details.push(t(`The staff directory has ${quantity(receptionists, 'active receptionist')}.`, `কর্মী তালিকায় ${receptionists} জন সক্রিয় রিসেপশনিস্ট আছেন।`));
+      return { text: details.join(' '), links: [
+        ...(facts.has('services') ? [{ href: '/about', label: t('About the hospital', 'হাসপাতাল সম্পর্কে') }] : []),
+        ...(facts.has('address') || facts.has('hotline') || facts.has('hours') ? [contact] : []),
+        ...(facts.has('department_count') ? [{ href: '/specialties', label: t('Browse departments', 'বিভাগগুলো দেখুন') }] : []),
+        ...(facts.has('doctor_count') ? [{ href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') }] : []),
+      ] };
     }
     case 'departments': {
+      const departmentIds = plan.query ? await matchingDepartmentIds(plan.query, publicDepartment) : undefined;
       const departments = await prisma.department.findMany({
-        where: { isActive: true, doctors: { some: publicDoctor } },
-        select: { id: true, name: true, description: true }, orderBy: { name: 'asc' }, take: 12,
+        where: { ...publicDepartment, ...(departmentIds ? { id: { in: departmentIds } } : {}) },
+        select: { id: true, name: true, description: true, _count: { select: { doctors: { where: publicDoctor } } } },
+        orderBy: { name: 'asc' }, take: 20,
       });
-      return { text: departments.length ? t('Specialties in the current directory.', 'বর্তমান তালিকার বিশেষজ্ঞ বিভাগগুলো।') : t('The directory currently lists no specialties.', 'বর্তমানে তালিকায় কোনো বিভাগ নেই।'),
-        cards: departments.map((item) => ({ title: item.name, lines: [item.description.slice(0, 180)].filter(Boolean), href: `/doctors?department=${item.id}` })),
+      return { text: departments.length ? t('Specialties in the current directory.', 'বর্তমান তালিকার বিশেষজ্ঞ বিভাগগুলো।') : t('I couldn’t find a matching department in the public directory.', 'প্রকাশিত তালিকায় মিল আছে এমন বিভাগ পাইনি।'),
+        cards: departments.map((item) => ({
+          title: item.name,
+          lines: [
+            t(`${quantity(item._count.doctors, 'specialist')} available`, `${item._count.doctors} জন বিশেষজ্ঞ`),
+            item.description.slice(0, 180),
+          ].filter(Boolean),
+          href: `/doctors?department=${item.id}`,
+        })),
         links: [{ href: '/specialties', label: t('All specialties', 'সব বিভাগ') }],
       };
     }
     case 'policy': {
       if (plan.query) return doctorAnswer({ ...plan, tool: 'doctors' }, t);
-      const policy = plan.topic === 'payment'
-        ? t('Doctors set which payment methods they accept and when payment is due. Unpaid reservations with a deadline can expire. Check the booking or doctor profile for its terms.', 'চিকিৎসক পেমেন্ট পদ্ধতি এবং সময়সীমা নির্ধারণ করেন। নির্ধারিত সময়ে পেমেন্ট না হলে বুকিংয়ের মেয়াদ শেষ হতে পারে। বুকিং বা চিকিৎসকের প্রোফাইলে শর্ত দেখুন।')
-        : plan.topic === 'cancellation' || plan.topic === 'reschedule'
-          ? t('You can submit a request from the appointment page for staff review before your visit. Refunds depend on payment, who initiated cancellation, and the booking’s recorded cancellation terms.', 'ভিজিটের আগে অ্যাপয়েন্টমেন্ট পেজ থেকে কর্মীদের পর্যালোচনার জন্য অনুরোধ পাঠানো যায়। পেমেন্ট, কে বাতিল করেছেন এবং বুকিংয়ের সময়ের শর্ত অনুযায়ী ফেরতের পরিমাণ নির্ধারিত হয়।')
-          : t('Select a doctor and an open consultation time. Fees, booking windows and follow-up eligibility vary by doctor. You can review the details before reserving a place.', 'একজন চিকিৎসক ও খালি সেশন বেছে নিন। ফি, বুকিংয়ের সময়সীমা ও ফলো-আপের যোগ্যতা চিকিৎসকভেদে ভিন্ন। নিশ্চিত করার আগে বিস্তারিত দেখুন।');
-      return { text: policy, links: [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }] };
+      const policyMap: Record<string, [string, string, { href: string; label: string }[]]> = {
+        payment: [
+          'Doctors set which payment methods they accept (Reception counter or Online) and when payment is due. Unpaid reservations with a deadline can expire. Check the booking or doctor profile for its terms.',
+          'চিকিৎসক পেমেন্ট পদ্ধতি (রিসেপশন কাউন্টার বা অনলাইন) এবং সময়সীমা নির্ধারণ করেন। নির্ধারিত সময়ে পেমেন্ট না হলে বুকিংয়ের মেয়াদ শেষ হতে পারে। বুকিং বা চিকিৎসকের প্রোফাইলে শর্ত দেখুন।',
+          [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }, { href: '/payments', label: t('Payments', 'পেমেন্ট') }],
+        ],
+        cancellation: [
+          'You can submit a cancellation or reschedule request from the appointment page for staff review before your visit. Refunds depend on payment, who initiated cancellation, and the booking’s recorded cancellation terms.',
+          'ভিজিটের আগে অ্যাপয়েন্টমেন্ট পেজ থেকে কর্মীদের পর্যালোচনার জন্য বাতিল বা সময় পরিবর্তনের অনুরোধ পাঠানো যায়। পেমেন্ট, কে বাতিল করেছেন এবং বুকিংয়ের সময়ের শর্ত অনুযায়ী ফেরতের পরিমাণ নির্ধারিত হয়।',
+          [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }, { href: '/appointments', label: t('My appointments', 'আমার অ্যাপয়েন্টমেন্ট') }],
+        ],
+        reschedule: [
+          'You can submit a reschedule request from the appointment page for staff review before your visit. Staff will review and assign a new consultation session if available.',
+          'ভিজিটের আগে অ্যাপয়েন্টমেন্ট পেজ থেকে সময় পরিবর্তনের অনুরোধ পাঠানো যায়। কর্মীরা পর্যালোচনা করে খালি সেশন অনুযায়ী নতুন সময় নির্ধারণ করবেন।',
+          [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }, { href: '/appointments', label: t('My appointments', 'আমার অ্যাপয়েন্টমেন্ট') }],
+        ],
+        visit_types: [
+          'Green Hospital supports three visit types: First visit (new consultation), Follow-up (discounted return visit within a doctor’s follow-up window), and Report review (reviewing test reports within the doctor’s report window).',
+          'গ্রিন হাসপাতালে তিন ধরনের ভিজিট রয়েছে: প্রথম ভিজিট (নতুন পরামর্শ), ফলো-আপ (নির্ধারিত সময়ের মধ্যে পরবর্তী পরামর্শ), এবং রিপোর্ট পর্যালোচনা (নির্ধারিত সময়ের মধ্যে পরীক্ষার রিপোর্ট দেখানো)।',
+          [{ href: '/doctors', label: t('Browse doctors', 'চিকিৎসক দেখুন') }, { href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }],
+        ],
+        register: [
+          'You can create a patient account in seconds from the Patient Registration page using your name, phone number, and password. Once signed in, you can book online, view serials, pay, and track requests.',
+          'রোগী নিবন্ধন পেজ থেকে নাম, ফোন নম্বর ও পাসওয়ার্ড দিয়ে সহজেই অ্যাকাউন্ট খুলতে পারবেন। লগইন করার পর অনলাইন বুকিং, সিরিয়াল দেখা, পেমেন্ট ও অনুরোধ ট্র্যাক করতে পারবেন।',
+          [{ href: '/register', label: t('Patient registration', 'রোগী নিবন্ধন') }, { href: '/login/patient', label: t('Patient sign in', 'রোগীর লগইন') }],
+        ],
+        walk_in: [
+          'Yes, you can visit the hospital reception counter for walk-in registration during outpatient hours (8:00 AM – 10:00 PM), subject to doctor session capacity. Booking online in advance guarantees your serial.',
+          'হ্যাঁ, বহির্বিভাগের সময় (সকাল ৮টা – রাত ১০টা) রিসেপশন কাউন্টার থেকে ওয়াক-ইন রেজিস্ট্রেশন করা যায়, তবে সেশনের আসন খালি থাকা সাপেক্ষে। আগে থেকে অনলাইনে বুক করলে সিরিয়াল নিশ্চিত থাকে।',
+          [{ href: '/doctors', label: t('Book online', 'অনলাইনে বুক করুন') }, contact],
+        ],
+        queue: [
+          'Each confirmed or reserved booking receives a serial number and an estimated consultation time within the doctor’s session. You can view your serial and live appointment status anytime on your Appointments page.',
+          'প্রতিটি বুকিংয়ে একটি সিরিয়াল নম্বর এবং চিকিৎসকের সেশনের মধ্যে আনুমানিক পরামর্শের সময় দেওয়া হয়। অ্যাপয়েন্টমেন্ট পেজে যেকোনো সময় আপনার সিরিয়াল ও অবস্থা দেখতে পারবেন।',
+          [{ href: '/appointments', label: t('My appointments', 'আমার অ্যাপয়েন্টমেন্ট') }],
+        ],
+        support_guide: [
+          'Signed-in patients can submit a support ticket or complaint directly from the Support page, or request a cancellation/reschedule from an upcoming appointment.',
+          'লগইন করা রোগীরা সরাসরি সহায়তা পেজ থেকে অভিযোগ বা সহায়তার টিকিট জমা দিতে পারেন, অথবা আসন্ন অ্যাপয়েন্টমেন্ট থেকে বাতিল/সময় পরিবর্তনের অনুরোধ করতে পারেন।',
+          [{ href: '/complaints/new', label: t('Submit a request', 'অনুরোধ জমা দিন') }, { href: '/complaints', label: t('Patient support', 'রোগী সহায়তা') }],
+        ],
+      };
+      const entry = plan.topic ? policyMap[plan.topic] : undefined;
+      if (entry) return { text: t(entry[0], entry[1]), links: entry[2] };
+      return {
+        text: t('Select a doctor and an open consultation time. Fees, booking windows and follow-up eligibility vary by doctor. You can review the details before reserving a place.', 'একজন চিকিৎসক ও খালি সেশন বেছে নিন। ফি, বুকিংয়ের সময়সীমা ও ফলো-আপের যোগ্যতা চিকিৎসকভেদে ভিন্ন। নিশ্চিত করার আগে বিস্তারিত দেখুন।'),
+        links: [{ href: '/policy', label: t('Hospital policies', 'হাসপাতালের নীতিমালা') }],
+      };
     }
+    case 'capabilities': return {
+      text: t(
+        'I am the Green Hospital Assistant. I can help you find doctors by specialty, name, or symptoms, check consultation fees and chamber locations, view live available slots and book appointments, explain hospital hours and policies, and check your own appointments, payments, refunds, or support tickets.',
+        'আমি গ্রিন হাসপাতাল সহকারী। আমি বিভাগ, নাম বা উপসর্গ অনুযায়ী চিকিৎসক খুঁজতে, ভিজিট ফি ও চেম্বার জানতে, খালি স্লট দেখে অ্যাপয়েন্টমেন্ট বুক করতে, হাসপাতালের সময় ও নীতিমালা জানাতে এবং আপনার নিজের অ্যাপয়েন্টমেন্ট, পেমেন্ট, ফেরত ও সহায়তা টিকিট দেখতে সাহায্য করতে পারি।',
+      ),
+      links: [{ href: '/doctors', label: t('Doctor directory', 'চিকিৎসক তালিকা') }, { href: '/specialties', label: t('Specialties', 'বিভাগসমূহ') }, contact],
+    };
     case 'doctors': return doctorAnswer(plan, t);
     case 'find_doctor': return {
       text: t('Which specialty or doctor are you looking for?', 'আপনি কোন বিভাগের বিশেষজ্ঞ বা কোন চিকিৎসককে খুঁজছেন?'),
@@ -341,6 +504,13 @@ export async function runAssistantLookup(plan: AssistantTool, language: 'en' | '
       links: [contact, { href: '/doctors', label: t('Find a doctor', 'চিকিৎসক খুঁজুন') }],
     };
     case 'greeting': return { text: t('Hello. How can I help you today?', 'স্বাগতম। আজ আপনাকে কীভাবে সাহায্য করতে পারি?') };
+    case 'farewell': return { text: t('Goodbye. Take care.', 'বিদায়। ভালো থাকবেন।') };
+    case 'thanks': return { text: t('You’re welcome.', 'আপনাকে স্বাগতম।') };
+    case 'clarify': return clarifyAnswer(t);
     default: return { text: t('I couldn’t verify that from the hospital information I can access. Try asking about a doctor, an available visit, or hospital services.', 'হাসপাতালের যে তথ্য আমার কাছে আছে, তা দিয়ে এটি যাচাই করতে পারিনি। চিকিৎসক, খালি সেশন বা হাসপাতালের সেবা সম্পর্কে জানতে পারেন।'), links: [contact] };
   }
+}
+
+function clarifyAnswer(t: Localize): Answer {
+  return { text: t('What would you like me to check? You can ask about a department, a doctor, an appointment, or hospital information.', 'আপনি কী জানতে চান? বিভাগ, চিকিৎসক, অ্যাপয়েন্টমেন্ট বা হাসপাতালের তথ্য সম্পর্কে জানতে পারেন।') };
 }

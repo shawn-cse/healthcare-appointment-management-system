@@ -499,7 +499,9 @@ export default function AppointmentsPage() {
                   <SortableColumn name="payment" sort={sort} onChange={(sort) => setParam({ sort })}>Payment</SortableColumn>
                   <SortableColumn name="status" sort={sort} onChange={(sort) => setParam({ sort })}>Appointment Status</SortableColumn>
                   {user?.role === 'admin' && <th>Details</th>}
-                  <th className="no-print">{isPatient ? 'Report Issue' : 'Actions'}</th>
+                  <th className="no-print" style={{ width: isPatient ? 136 : 184 }}>
+                    {isPatient ? 'Report Issue' : 'Actions'}
+                  </th>
                 </tr>
               </thead>
               <tbody>
