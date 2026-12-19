@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '../api/api.ts';
 import { GreenDatePicker } from '../components/DateTimePickers.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { PageSizeControl, SortableColumn } from '../components/ManagementTable.tsx';
+import { rolePath } from '../components/Navigation.tsx';
 import { LoadingScreen, StatusPill, formatDateTime, formatDisplayDate } from '../components/UI.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useConfirm } from '../context/ConfirmContext.tsx';
@@ -524,7 +525,7 @@ export default function AppointmentsPage() {
                       </td>
                     )}
                     <td>
-                      <Link to={`/appointments/${ap.reference}`} style={{ fontWeight: 700, color: 'var(--forest)' }}>
+                      <Link to={user ? rolePath(user.role, `appointments/${ap.reference}`) : `/appointments/${ap.reference}`} style={{ fontWeight: 700, color: 'var(--forest)' }}>
                         {ap.reference}
                       </Link>
                       <div className="muted" style={{ fontSize: '0.78rem' }}>
@@ -601,8 +602,8 @@ export default function AppointmentsPage() {
                       {isPatient ? (
                         <Link className="button button-small button-outline" to={`/complaints/new?appointment=${ap.id}&issue=1`}>Report Issue</Link>
                       ) : (
-                        <Link className="button button-small button-outline" to={`/appointments/${ap.reference}`}
-                          state={{ returnTo: `/appointments?${searchParams.toString()}` }}>Manage appointment</Link>
+                        <Link className="button button-small button-outline" to={user ? rolePath(user.role, `appointments/${ap.reference}`) : `/appointments/${ap.reference}`}
+                          state={{ returnTo: `${user ? rolePath(user.role, 'appointments') : '/appointments'}?${searchParams.toString()}` }}>Manage appointment</Link>
                       )}
                     </td>
                   </tr>

@@ -185,7 +185,7 @@ export default function AppointmentDetailPage() {
           <button type="button" className="button button-outline" onClick={() => window.print()}>
             Print Slip
           </button>
-          <ReturnLink className="button button-outline" to="/appointments">
+          <ReturnLink className="button button-outline" to={user ? rolePath(user.role, 'appointments') : '/appointments'}>
             ← Back to List
           </ReturnLink>
         </div>
